@@ -100,6 +100,31 @@ The server supports PDF uploads that return AI invoice JSON directly, plus the e
 
 For connection URLs, PDF upload messages, GPU events, and complete browser/Python clients, see the [WebSocket connection guide](WEBSOCKET_GUIDE.md).
 
+## Docker
+
+The API container requires a CUDA-enabled Docker host and the NVIDIA Container
+Toolkit. Build the image from the repository root:
+
+```bash
+docker build -t ocr-ai .
+```
+
+Run one container with GPU access and a persistent Hugging Face model cache:
+
+```bash
+docker run --rm \
+  --gpus all \
+  -p 8000:8000 \
+  -e INVOICE_WORKERS=1 \
+  -v ocr-ai-huggingface:/models/huggingface \
+  -v "$PWD/output:/app/output" \
+  ocr-ai
+```
+
+The health endpoint is available at `http://localhost:8000/api/v1/health`.
+Set `HF_TOKEN` only if a configured private model requires authentication.
+Use one container/GPU or a separately sized model cache and GPU per worker.
+
 ## Start the server
 
 Install the AI and server dependencies from the repository root, using a CUDA-enabled environment for Qwen. PaddleOCR also uses GPU by default; see [OCR device settings](../AI/README.md#installation):

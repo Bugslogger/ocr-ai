@@ -1,0 +1,15 @@
+.git
+.gitignore
+.venv
+venv
+server/venv
+AI/venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.cache
+logs
+output
+.ipynb_checkpoints
+*.ipynb
