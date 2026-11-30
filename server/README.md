@@ -102,28 +102,36 @@ For connection URLs, PDF upload messages, GPU events, and complete browser/Pytho
 
 ## Docker
 
-The API container requires a CUDA-enabled Docker host and the NVIDIA Container
-Toolkit. Build the image from the repository root:
+Use Docker Compose v2.24 or newer on a Linux x86-64 Docker host with the NVIDIA
+Container Toolkit and an NVIDIA driver that supports CUDA 13.2. The image
+installs the Python 3.12 dependencies from `deps.txt`. From the repository root,
+build and start the API:
 
 ```bash
-docker build -t ocr-ai .
+docker compose up --build -d --wait
+curl --fail http://127.0.0.1:8000/api/v1/health
 ```
 
-Run one container with GPU access and a persistent Hugging Face model cache:
+Compose reserves one GPU and uses the server's default of one invoice worker.
+The API binds to `127.0.0.1:8000` by default. Models are downloaded on demand
+and cached in a named volume. Job artifacts are stored in `./output` on the host.
+The health endpoint checks the API process. To test both GPU frameworks without
+downloading any models, run:
 
 ```bash
-docker run --rm \
-  --gpus all \
-  -p 8000:8000 \
-  -e INVOICE_WORKERS=1 \
-  -v ocr-ai-huggingface:/models/huggingface \
-  -v "$PWD/output:/app/output" \
-  ocr-ai
+docker compose exec -T api python - <<'PY'
+import torch
+assert torch.ones(1, device="cuda:0").item() == 1
+import paddle
+paddle.set_device("gpu:0")
+assert paddle.ones([1]).item() == 1
+PY
 ```
 
-The health endpoint is available at `http://localhost:8000/api/v1/health`.
-Set `HF_TOKEN` only if a configured private model requires authentication.
-Use one container/GPU or a separately sized model cache and GPU per worker.
+Use an optional `.env` file in the repository root to set `OCR_PORT`,
+`OCR_BIND_ADDRESS`, or application settings. The server defaults to Weaviate for
+tariff lookup. Set `INVOICE_TARIFF_BACKEND=catalog` in `.env` to use the bundled
+HS catalog without Weaviate. Add `HF_TOKEN` only if a configured model is private.
 
 ## Start the server
 

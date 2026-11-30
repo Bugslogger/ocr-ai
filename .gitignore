@@ -4,6 +4,7 @@ __pycache__/
 venv/
 .cache/
 .venv/
+/.env
 /output/
 /AI/output/
 .ipynb_checkpoints

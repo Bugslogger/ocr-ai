@@ -1,9 +1,10 @@
-FROM nvidia/cuda:12.8.1-cudnn-devel-ubuntu24.04
+FROM nvidia/cuda:13.2.0-devel-ubuntu24.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    HF_HOME=/models/huggingface
+    HF_HOME=/models/huggingface \
+    HS_CATALOG_PATH=/app/harmonized-system.csv
 
 WORKDIR /app
 
@@ -22,10 +23,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
 
-COPY server/requirements.txt ./server-requirements.txt
-COPY AI/requirements.txt ./ai-requirements.txt
-RUN python -m pip install --upgrade pip setuptools wheel && \
-    python -m pip install -r server-requirements.txt -r ai-requirements.txt
+COPY deps.txt ./
+RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
+    && python -m pip install --no-cache-dir -r deps.txt
+
+# The CUDA 11.8 Paddle wheel and CUDA 13.2 Torch dependencies share the
+# libnccl.so.2 path. Reinstall Torch 2.15.0's NCCL after both are installed.
+RUN PIP_NO_CACHE_DIR=1 python -m pip install --force-reinstall --no-deps nvidia-nccl-cu13==2.30.7
+RUN python -m pip check && python -c 'import torch; import paddle'
 
 COPY AI ./AI
 COPY server ./server
