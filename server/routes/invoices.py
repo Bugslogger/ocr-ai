@@ -2,7 +2,7 @@
 from typing import Annotated
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, Response, UploadFile
 
 from server.schemas import InvoiceExtractionResponse, InvoiceJobResponse, JobStatus
 from server.services.invoice_jobs import invoice_jobs
@@ -17,9 +17,13 @@ processor = InvoiceProcessor()
 
 @router.post("/jobs", response_model=InvoiceJobResponse, status_code=202,
              summary="Upload an invoice for background processing (recommended behind Cloudflare)")
-def create_invoice_job(file: Annotated[UploadFile, File(description="Invoice PDF")], response: Response) -> InvoiceJobResponse:
+def create_invoice_job(
+    file: Annotated[UploadFile, File(description="Invoice PDF")],
+    response: Response,
+    notes: Annotated[str | None, Form(max_length=5000)] = None,
+) -> InvoiceJobResponse:
     try:
-        job = invoice_jobs.create(file.file, file.filename)
+        job = invoice_jobs.create(file.file, file.filename, notes=notes)
         response.headers["Location"] = f"/api/v1/invoices/jobs/{job.job_id}"
         response.headers["Retry-After"] = "2"
         return job
@@ -62,15 +66,16 @@ def extract_invoice(
     file: Annotated[UploadFile, File(description="Invoice PDF")],
     response: Response,
     wait: Annotated[bool, Query(description="Wait for final JSON; long requests can exceed proxy timeouts")] = False,
+    notes: Annotated[str | None, Form(max_length=5000)] = None,
 ) -> InvoiceJobResponse | InvoiceExtractionResponse:
     """Return a tracked job by default; opt in to waiting for final invoice JSON."""
     if not wait:
         # Reuse upload validation, persistence, queueing, and stream closure.
-        job = create_invoice_job(file, response)
+        job = create_invoice_job(file, response, notes)
         response.status_code = 202
         return job
     try:
-        result = processor.process(file.file, file.filename)
+        result = processor.process(file.file, file.filename, notes=notes)
         return InvoiceExtractionResponse.model_validate(result)
     except InvoiceTooLargeError as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc

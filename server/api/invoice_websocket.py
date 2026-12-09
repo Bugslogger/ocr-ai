@@ -76,7 +76,7 @@ async def extract_invoice(websocket: WebSocket) -> None:
                 from_thread.run(send_progress, stage)
 
             result = await run_in_threadpool(
-                processor.process, stream, upload.filename, progress=report,
+                processor.process, stream, upload.filename, progress=report, notes=upload.notes,
             )
             payload = InvoiceExtractionResponse.model_validate(result).model_dump(mode="json")
         await websocket.send_json({"event": "completed", "result": payload})

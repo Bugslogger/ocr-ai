@@ -110,8 +110,10 @@ class InvoiceJobService:
                 if not subscribers:
                     self._subscribers.pop(job_id, None)
 
-    def create(self, stream, filename):
+    def create(self, stream, filename, notes=None):
         self.processor.validate_filename(filename)
+        if notes is not None and len(notes) > 5000:
+            raise ValueError("Invoice notes must be 5000 characters or fewer")
         job_id = uuid4().hex
         folder = self.root / job_id
         folder.mkdir(parents=True)
@@ -122,6 +124,7 @@ class InvoiceJobService:
             job = InvoiceJobResponse(job_id=job_id, status=JobStatus.QUEUED, stage="queued",
                                      stage_description=STAGES["queued"][1],
                                      filename=filename.replace("\\", "/").rsplit("/", 1)[-1],
+                                     notes=notes,
                                      created_at=now, updated_at=now)
             data = job.model_dump(mode="json")
             data.update(_owner_pid=os.getpid(), _owner_instance=self._instance)
@@ -242,7 +245,7 @@ class InvoiceJobService:
                 with pdf.open("rb") as stream:
                     value = self.processor.process(
                         stream, filename, progress=lambda stage: self._update(job_id, stage=stage),
-                        output_path=pdf.parent,
+                        notes=data.get("notes"), output_path=pdf.parent,
                     )
                 with timed_stage("validating_api_result"):
                     result = InvoiceExtractionResponse.model_validate(value).model_dump(mode="json")

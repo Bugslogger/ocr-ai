@@ -11,7 +11,8 @@ Connect a Socket.IO v4 client to the API origin with `path: "/socket.io"`. One c
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/invoices/extract \
-  -F 'file=@invoice.pdf;type=application/pdf'
+  -F 'file=@invoice.pdf;type=application/pdf' \
+  -F 'notes=Please verify the country of origin'
 # Use the returned job_id:
 curl http://localhost:8000/api/v1/invoices/jobs/JOB_ID
 ```
@@ -363,11 +364,12 @@ A Cloudflare **524** is an outer gateway timeout, separate from local nginx's **
 
 ## Upload an invoice and receive JSON
 
-**`POST /api/v1/invoices/extract`** accepts `multipart/form-data` with one required field named `file`. The filename must end in `.pdf`; the server also checks that the content is a readable, unencrypted PDF before invoking AI.
+**`POST /api/v1/invoices/extract`** accepts `multipart/form-data` with one required field named `file` and one optional text field named `notes` (maximum 5,000 characters). Notes are retained on the invoice job response and added to the item description/search text used for HS/HTS retrieval. The filename must end in `.pdf`; the server also checks that the content is a readable, unencrypted PDF before invoking AI.
 
 ```bash
 curl -X POST 'http://localhost:8000/api/v1/invoices/extract?wait=true' \
-  -F "file=@/absolute/path/invoice.pdf;type=application/pdf"
+  -F "file=@/absolute/path/invoice.pdf;type=application/pdf" \
+  -F "notes=Please verify the country of origin"
 ```
 
 In Windows PowerShell, use `curl.exe` and your Windows PDF path. In Postman, choose **Body → form-data**, add a key named `file` with type **File**, select the PDF, and send the request. The `/docs` interface also provides an upload control for this endpoint.

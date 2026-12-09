@@ -177,7 +177,10 @@ class InvoiceSocketIO:
         if len(content) > InvoiceProcessor.upload_limit():
             raise InvoiceTooLargeError("Invoice exceeds the upload limit")
         with BytesIO(content) as stream:
-            job = await run_in_threadpool(self.jobs.create, stream, data["filename"])
+            notes = data.get("notes")
+            if notes is not None and (not isinstance(notes, str) or len(notes) > 5000):
+                raise InvalidInvoiceError("notes must be text with at most 5000 characters")
+            job = await run_in_threadpool(self.jobs.create, stream, data["filename"], notes)
         payload = {"ok": True, "job": job.model_dump(mode="json")}
         await self.emit(sid, "invoice:accepted", payload)
         await self.start(sid, "invoice:" + job.job_id, self.job_stream, job.job_id, 1)

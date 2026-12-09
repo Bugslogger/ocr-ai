@@ -49,7 +49,7 @@ class InvoiceProcessor:
 
     @timed_pipeline("invoice_request")
     def process(self, stream: BinaryIO, filename: str | None,
-                progress: Callable[[str], None] | None = None, *,
+                progress: Callable[[str], None] | None = None, *, notes: str | None = None,
                 output_path: Path | None = None) -> dict[str, Any]:
         self.validate_filename(filename)
         backend = os.getenv("INVOICE_TARIFF_BACKEND", "weaviate")
@@ -66,6 +66,8 @@ class InvoiceProcessor:
             from AI.main import doc_pipeline
 
             options = {"backend": backend}
+            if notes is not None:
+                options["notes"] = notes
             if progress is not None:
                 options["progress"] = progress
             destination = Path(output_path) if output_path is not None else Path(folder) / "output"

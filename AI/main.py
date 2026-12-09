@@ -20,7 +20,8 @@ def download_models(*, include_ocr=True):
 
 @timed_pipeline("invoice_pipeline")
 def doc_pipeline(doc_path, output_path=None, *, catalog_path=None, national_path=None,
-                 backend="catalog", models=None, retriever=None, generate=None, progress=None):
+                 backend="catalog", models=None, retriever=None, generate=None,
+                 progress=None, notes=None):
     """Process all invoices. Inject models/retriever/generate for controlled runs."""
     pdf = Path(doc_path).expanduser().resolve()
     if not pdf.is_file():
@@ -55,10 +56,16 @@ def doc_pipeline(doc_path, output_path=None, *, catalog_path=None, national_path
                     item = parsed["invoices"][product["invoice_index"]]["item_level"][product["item_index"]]
                     identification = product["identification"]
                     item["product_identification"] = identification
-                    item["classification_search_description"] = (
-                        identification["search_query"] or item.get("product_description")
-                        or item.get("simplified_description")
-                    )
+                    search_parts = []
+                    for value in (
+                        item.get("product_description"),
+                        item.get("simplified_description"),
+                        identification.get("search_query"),
+                        notes,
+                    ):
+                        if isinstance(value, str) and value.strip() and value.strip() not in search_parts:
+                            search_parts.append(value.strip())
+                    item["classification_search_description"] = " | ".join(search_parts) or None
             if retriever is None and missing_codes:
                 report("loading_tariff_index")
                 with timed_stage("loading_tariff_index", backend=backend):
