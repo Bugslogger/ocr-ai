@@ -31,6 +31,9 @@ columns for SKU, item name, item description, HS/HTS code, COO, and COE, plus
 `item_data` JSONB, which preserves every extracted field,
 including future classification fields and `additional_fields`. Each occurrence
 is addressed by `(invoice_id, item_index)`, so duplicate SKUs are retained.
+After all rows are inserted, `sku_exists_in_previous_documents` is populated by
+checking earlier stored documents. It excludes the current document, so repeated
+SKUs inside the same invoice are not treated as historical matches.
 
 The Python API is:
 

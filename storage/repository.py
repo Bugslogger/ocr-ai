@@ -10,7 +10,7 @@ def _json(value: Any) -> str:
 
 def store_extraction(connection, extracted: dict[str, Any], *, source_filename: str | None = None,
                      source_path: str | None = None) -> int:
-    """Store one extraction atomically and return its document id."""
+    """Store an extraction, then check historical SKUs, and return its ID."""
     invoices = extracted.get("invoices", [])
     with connection.transaction():
         document = connection.execute(
@@ -69,5 +69,36 @@ def store_extraction(connection, extracted: dict[str, Any], *, source_filename: 
                         item.get("unit_value_for_this_sku"), item.get("extended_value_for_this_sku"),
                         _json(item.get("additional_fields") or []), _json(item),
                     ),
+                )
+
+    # The full document and every item are committed before SKU checking.
+    # Exclude the current document so this means "seen in an earlier document".
+    with connection.transaction():
+        for invoice_index, invoice in enumerate(invoices):
+            invoice_id = connection.execute(
+                """SELECT id FROM extracted_invoices
+                   WHERE document_id = %s AND invoice_index = %s""",
+                (document_id, invoice_index),
+            ).fetchone()[0]
+            for item_index, item in enumerate(invoice.get("item_level", [])):
+                sku = item.get("sku_code")
+                if not isinstance(sku, str) or not sku.strip():
+                    continue
+                exists = connection.execute(
+                    """SELECT EXISTS (
+                           SELECT 1
+                           FROM extracted_items existing_item
+                           JOIN extracted_invoices existing_invoice
+                             ON existing_invoice.id = existing_item.invoice_id
+                           WHERE existing_invoice.document_id <> %s
+                             AND existing_item.sku_code = %s
+                       )""",
+                    (document_id, sku),
+                ).fetchone()[0]
+                connection.execute(
+                    """UPDATE extracted_items
+                       SET sku_exists_in_previous_documents = %s
+                       WHERE invoice_id = %s AND item_index = %s""",
+                    (bool(exists), invoice_id, item_index),
                 )
     return document_id

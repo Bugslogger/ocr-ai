@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS extracted_items (
     invoice_id BIGINT NOT NULL REFERENCES extracted_invoices(id) ON DELETE CASCADE,
     item_index INTEGER NOT NULL,
     sku_code TEXT,
+    sku_exists_in_previous_documents BOOLEAN NOT NULL DEFAULT FALSE,
     item_name TEXT,
     item_description TEXT,
     product_description TEXT,
@@ -53,6 +54,7 @@ ALTER TABLE extracted_items ADD COLUMN IF NOT EXISTS item_description TEXT;
 ALTER TABLE extracted_items ADD COLUMN IF NOT EXISTS coo TEXT;
 ALTER TABLE extracted_items ADD COLUMN IF NOT EXISTS coe TEXT;
 ALTER TABLE extracted_items ADD COLUMN IF NOT EXISTS hts_code TEXT;
+ALTER TABLE extracted_items ADD COLUMN IF NOT EXISTS sku_exists_in_previous_documents BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_extracted_items_sku ON extracted_items (sku_code);
 CREATE INDEX IF NOT EXISTS idx_extracted_items_hs_code ON extracted_items (hs_code);

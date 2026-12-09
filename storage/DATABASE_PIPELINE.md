@@ -132,6 +132,7 @@ Stores one row for each item occurrence. Important columns include:
 - `invoice_id`
 - `item_index`
 - `sku_code`
+- `sku_exists_in_previous_documents` — whether the SKU occurred in an earlier stored document
 - `item_name` — simplified description, falling back to product description
 - `item_description` — original product description
 - `product_description`
@@ -153,6 +154,11 @@ Stores one row for each item occurrence. Important columns include:
 `item_data` preserves the complete original item JSON, including fields added by
 future versions of the extraction or classification pipeline. Items are keyed
 by invoice and position, so repeated SKUs are not merged.
+
+The pipeline inserts the complete document and all item rows first. Only after
+the insert completes does it check SKU values against earlier documents and
+update `sku_exists_in_previous_documents`. This ensures SKU checking never
+prevents an item from being stored.
 
 ## Example queries
 
