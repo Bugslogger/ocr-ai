@@ -87,8 +87,11 @@ class InvoiceJobResponse(BaseModel):
     progress_is_estimate: bool = True
     queue_position: int | None = Field(default=None, ge=0, description="1 = next waiting job, 0 = processing, null = terminal or unknown")
     filename: str
-    notes: str | None = Field(default=None, max_length=5000,
-                              exclude_if=lambda value: value is None)
+    notes: str | None = Field(
+        default=None, max_length=5000,
+        description="Optional user context used with item descriptions during HS/HTS retrieval.",
+        exclude_if=lambda value: value is None,
+    )
     created_at: datetime
     updated_at: datetime
     result: InvoiceExtractionResponse | None = None
@@ -98,7 +101,10 @@ class InvoiceJobResponse(BaseModel):
 class InvoiceSocketUpload(BaseModel):
     filename: str = Field(min_length=1)
     size: int = Field(strict=True, gt=0, description="PDF file size in bytes")
-    notes: str | None = Field(default=None, max_length=5000)
+    notes: str | None = Field(
+        default=None, max_length=5000,
+        description="Optional user context used with item descriptions during HS/HTS retrieval.",
+    )
 
 
 class GPUProcess(BaseModel):

@@ -20,7 +20,10 @@ processor = InvoiceProcessor()
 def create_invoice_job(
     file: Annotated[UploadFile, File(description="Invoice PDF")],
     response: Response,
-    notes: Annotated[str | None, Form(max_length=5000)] = None,
+    notes: Annotated[str | None, Form(
+        max_length=5000,
+        description="Optional user context used with item descriptions during HS/HTS retrieval.",
+    )] = None,
 ) -> InvoiceJobResponse:
     try:
         job = invoice_jobs.create(file.file, file.filename, notes=notes)
@@ -66,7 +69,10 @@ def extract_invoice(
     file: Annotated[UploadFile, File(description="Invoice PDF")],
     response: Response,
     wait: Annotated[bool, Query(description="Wait for final JSON; long requests can exceed proxy timeouts")] = False,
-    notes: Annotated[str | None, Form(max_length=5000)] = None,
+    notes: Annotated[str | None, Form(
+        max_length=5000,
+        description="Optional user context used with item descriptions during HS/HTS retrieval.",
+    )] = None,
 ) -> InvoiceJobResponse | InvoiceExtractionResponse:
     """Return a tracked job by default; opt in to waiting for final invoice JSON."""
     if not wait:

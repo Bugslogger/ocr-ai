@@ -50,7 +50,7 @@ Job and GPU requests also accept a JSON-encoded string, as some Postman argument
 
 | Client emits | Payload | Server emits / acknowledgement |
 | --- | --- | --- |
-| `invoice:submit` | `{filename, pdf: ArrayBuffer}` | `invoice:accepted` and ACK `{ok, job}`; automatically subscribes to progress |
+| `invoice:submit` | `{filename, pdf: ArrayBuffer, notes?: string}` | `invoice:accepted` and ACK `{ok, job}`; automatically subscribes to progress |
 | `invoice:subscribe` | `{job_id, interval?: 1}` | `invoice:subscribed` and ACK `{ok, job, interval}`; starts automatic monitoring |
 | `invoice:unsubscribe` | `{job_id}` | ACK `{ok, job_id}`; stops monitoring that job |
 | `invoice:get` | `{job_id}` | `invoice:details` and ACK `{ok, job}` |

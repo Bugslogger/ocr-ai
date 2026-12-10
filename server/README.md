@@ -22,7 +22,7 @@ For live progress, connect to `/ws/invoices/jobs/JOB_ID`. On completion, the job
 
 ## Live invoice job progress over WebSocket
 
-Upload a PDF with `POST /api/v1/invoices/jobs` (multipart field `file`), then connect to:
+Upload a PDF with `POST /api/v1/invoices/jobs` (multipart field `file`, optional text field `notes`), then connect to:
 
 ```text
 ws://localhost:8000/ws/invoices/jobs/<job_id>?interval=1
@@ -413,7 +413,7 @@ Connect to **`ws://localhost:8000/ws/invoices/extract`**. Use `wss://` when the 
 
 Each connection handles one PDF:
 
-1. Send a JSON text message containing the filename and the exact file size in bytes: `{"filename":"invoice.pdf","size":12345}`. The size must be a positive integer within `INVOICE_MAX_UPLOAD_BYTES`.
+1. Send a JSON text message containing the filename, exact file size, and optional notes: `{"filename":"invoice.pdf","size":12345,"notes":"Industrial cable for machinery"}`. The size must be a positive integer within `INVOICE_MAX_UPLOAD_BYTES`.
 2. Wait for `{"event":"ready","max_upload_bytes":26214400}`. If metadata is invalid, the server sends an error and closes the connection.
 3. Send the PDF bytes in one or more **binary** messages. Use chunks such as 256 KiB to stay below the WebSocket server's per-message limit. Send exactly the declared byte count; no separate end marker or multipart encoding is needed.
 4. Receive `{"event":"processing"}` followed by progress messages such as `{"event":"progress","stage":"running_ocr"}` and `{"event":"progress","stage":"extracting_json"}`.

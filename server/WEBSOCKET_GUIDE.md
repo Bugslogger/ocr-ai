@@ -142,10 +142,10 @@ Each invoice connection handles exactly one PDF. Open another connection for the
 ### Message sequence
 
 1. Connect to `/ws/invoices/extract`.
-2. Send one JSON **text** message with the actual filename and exact byte size:
+2. Send one JSON **text** message with the actual filename, exact byte size, and optional notes:
 
    ```json
-   {"filename": "invoice.pdf", "size": 12345}
+   {"filename": "invoice.pdf", "size": 12345, "notes": "Industrial cable for machinery"}
    ```
 
    `12345` is an example. Read the real size from `File.size` in a browser or `Path.stat().st_size` in Python. It must be a positive integer, not a string. The filename must end in `.pdf`.
