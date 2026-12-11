@@ -2,8 +2,11 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, BinaryIO, Callable
+import logging
 import os
 from AI.performance import timed_pipeline
+
+logger = logging.getLogger(__name__)
 
 
 class InvalidInvoiceError(ValueError):
@@ -72,10 +75,12 @@ class InvoiceProcessor:
             if os.getenv("INVOICE_DB_ENABLED", "true").lower() in {"true", "1", "yes"}:
                 from storage.pipeline import extract_lookup_classify_store
 
+                logger.info("Using database-aware invoice pipeline: filename=%s", filename)
                 stored = extract_lookup_classify_store(
                     pdf, output_path=destination, source_filename=filename, **options,
                 )
                 return stored["extraction"]
+            logger.info("Using standard invoice pipeline: filename=%s", filename)
             from AI.main import doc_pipeline
             return doc_pipeline(pdf, destination, **options)
 

@@ -2,6 +2,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 import os
 import sys
+import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,6 +22,8 @@ from server.routes.invoices import router as invoices_router
 from server.routes.gpu import router as gpu_router
 from server.api.gpu_websocket import router as gpu_websocket_router
 from server.api.invoice_job_websocket import router as invoice_job_websocket_router
+
+logger = logging.getLogger(__name__)
 from server.api.socketio import InvoiceSocketIO
 import socketio
 
@@ -48,6 +51,9 @@ def create_app() -> FastAPI:
                 database_connection = connect()
                 initialize_schema(database_connection)
                 app.state.postgres = database_connection
+                logger.info("PostgreSQL startup check completed; database-aware invoice flow is enabled")
+            else:
+                logger.info("Database-aware invoice flow is disabled by INVOICE_DB_ENABLED")
             yield
         finally:
             if database_connection is not None:

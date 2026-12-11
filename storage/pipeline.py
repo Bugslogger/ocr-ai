@@ -7,6 +7,7 @@ run product identification, tariff retrieval, or classification.
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Callable
+import logging
 
 from AI.model import download_qwen, pipeline_lock
 from AI.performance import timed_pipeline, timed_lock
@@ -14,6 +15,8 @@ from AI.utils import extract_doc, format_json, make_generator
 
 from .db import connect, initialize_schema
 from .repository import lookup_skus, store_extraction
+
+logger = logging.getLogger(__name__)
 
 
 def _extract_document(pdf: Path, destination: Path, *, models, generate, report):
@@ -94,6 +97,7 @@ def extract_lookup_classify_store(
         raise FileNotFoundError(pdf)
     report = progress or (lambda stage: None)
     owns_connection = connection is None
+    logger.info("Database-aware invoice pipeline started: pdf=%s backend=%s", pdf.name, backend)
     db = connection or connect()
 
     def run(destination: Path) -> dict[str, Any]:
@@ -110,6 +114,7 @@ def extract_lookup_classify_store(
         report("checking_skus")
         cached = lookup_skus(db, {item.get("sku_code") for item in items})
         cached_keys = set(cached)
+        logger.info("Database SKU check: total_items=%d matched_skus=%d", len(items), len(cached))
         classification_fields = {
             "country_of_manufacture", "hs_code", "hs6_code",
             "manufacturing_country_hts_code", "destination_country_hts_code",
@@ -142,6 +147,7 @@ def extract_lookup_classify_store(
             # No product model, tariff backend, or classification call is
             # needed when every item has a known exact SKU match.
             report("database_matches_complete")
+            logger.info("All invoice SKUs matched PostgreSQL; skipping AI classification")
             save_json(destination / "final_classification.json", extracted)
             report("completed")
             return {
@@ -153,6 +159,12 @@ def extract_lookup_classify_store(
             }
 
         from AI.main import classify_parsed
+        new_item_count = sum(
+            1 for item in items
+            if not isinstance(item.get("sku_code"), str)
+            or item.get("sku_code").strip() not in cached_keys
+        )
+        logger.info("New SKUs requiring AI HS/HTS classification: items=%d", new_item_count)
         report("classifying_new_items")
         result = classify_parsed(
             extracted, destination, catalog_path=catalog_path, national_path=national_path,
@@ -166,6 +178,7 @@ def extract_lookup_classify_store(
         document_id = store_extraction(
             db, result, source_filename=source_filename or pdf.name, source_path=str(pdf),
         )
+        logger.info("Database-aware invoice pipeline stored result: document_id=%s", document_id)
         report("completed")
         return {
             "document_id": document_id,
@@ -186,3 +199,4 @@ def extract_lookup_classify_store(
     finally:
         if owns_connection:
             db.close()
+        logger.info("Database-aware invoice pipeline finished: pdf=%s", pdf.name)
