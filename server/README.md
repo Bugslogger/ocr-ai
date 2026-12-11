@@ -9,7 +9,9 @@ Connect a Socket.IO v4 client to the API origin with `path: "/socket.io"`. One c
 
 `POST /api/v1/invoices/extract` now returns **202 with a background job ID by default** after receiving and validating the PDF. It does not keep the upload request open during model loading or inference. Existing clients expecting final invoice JSON in this response must handle the job workflow below, or explicitly opt into synchronous mode with `?wait=true` (which remains susceptible to proxy timeouts).
 
-Set `INVOICE_DB_ENABLED=true` to enable the PostgreSQL-aware flow. It extracts
+The server connects to PostgreSQL and initializes the database schema during
+startup. The PostgreSQL-aware flow is enabled by default. Set
+`INVOICE_DB_ENABLED=false` to disable it. When enabled, it extracts
 the invoice JSON, checks each SKU against earlier stored items, reuses matching
 HS/HTS data, classifies only new SKUs, stores the completed result, and returns
 the JSON response. Database connection settings are documented in

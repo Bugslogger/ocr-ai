@@ -69,7 +69,7 @@ class InvoiceProcessor:
             if progress is not None:
                 options["progress"] = progress
             destination = Path(output_path) if output_path is not None else Path(folder) / "output"
-            if os.getenv("INVOICE_DB_ENABLED", "false").lower() in {"true", "1", "yes"}:
+            if os.getenv("INVOICE_DB_ENABLED", "true").lower() in {"true", "1", "yes"}:
                 from storage.pipeline import extract_lookup_classify_store
 
                 stored = extract_lookup_classify_store(

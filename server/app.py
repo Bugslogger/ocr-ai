@@ -1,5 +1,6 @@
 from pathlib import Path
 from contextlib import asynccontextmanager
+import os
 import sys
 
 from fastapi import FastAPI
@@ -39,9 +40,18 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app):
+        database_connection = None
         try:
+            if os.getenv("INVOICE_DB_ENABLED", "true").lower() in {"true", "1", "yes"}:
+                from storage.db import connect, initialize_schema
+
+                database_connection = connect()
+                initialize_schema(database_connection)
+                app.state.postgres = database_connection
             yield
         finally:
+            if database_connection is not None:
+                database_connection.close()
             await transport.close()
 
     app = FastAPI(title="Invoice OCR API", version="1.0.0", lifespan=lifespan)
