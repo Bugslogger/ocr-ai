@@ -1,17 +1,33 @@
-"""PostgreSQL configuration loaded from environment variables."""
+"""PostgreSQL configuration loaded exclusively from ``storage/.env``."""
 
-import os
 from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import dotenv_values
+
+ENV_PATH = Path(__file__).with_name(".env")
+REQUIRED_KEYS = ("POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD")
+
+
+def _values() -> dict[str, str]:
+    if not ENV_PATH.is_file():
+        raise RuntimeError(f"PostgreSQL configuration file not found: {ENV_PATH}")
+    values = dotenv_values(ENV_PATH)
+    missing = [key for key in REQUIRED_KEYS if not values.get(key)]
+    if missing:
+        raise RuntimeError(f"Missing PostgreSQL settings in {ENV_PATH}: {', '.join(missing)}")
+    return {key: str(value) for key, value in values.items() if value is not None}
 
 
 @dataclass(frozen=True)
 class PostgresConfig:
-    host: str = os.getenv("POSTGRES_HOST", "localhost")
-    port: int = int(os.getenv("POSTGRES_PORT", "5432"))
-    database: str = os.getenv("POSTGRES_DB", "ocr_ai")
-    user: str = os.getenv("POSTGRES_USER", "postgres")
-    password: str = os.getenv("POSTGRES_PASSWORD", "")
-    sslmode: str = os.getenv("POSTGRES_SSLMODE", "disable")
+    host: str
+    port: int
+    database: str
+    user: str
+    password: str
+    sslmode: str
+    admin_database: str
 
     def connection_kwargs(self) -> dict[str, object]:
         return {
@@ -25,12 +41,18 @@ class PostgresConfig:
 
 
 def load_config() -> PostgresConfig:
-    """Read the current environment, allowing tests and workers to override it."""
+    """Read all connection settings from ``storage/.env`` only."""
+    values = _values()
+    try:
+        port = int(values["POSTGRES_PORT"])
+    except ValueError as exc:
+        raise RuntimeError("POSTGRES_PORT in storage/.env must be an integer") from exc
     return PostgresConfig(
-        host=os.getenv("POSTGRES_HOST", "localhost"),
-        port=int(os.getenv("POSTGRES_PORT", "5432")),
-        database=os.getenv("POSTGRES_DB", "ocr_ai"),
-        user=os.getenv("POSTGRES_USER", "postgres"),
-        password=os.getenv("POSTGRES_PASSWORD", ""),
-        sslmode=os.getenv("POSTGRES_SSLMODE", "disable"),
+        host=values["POSTGRES_HOST"],
+        port=port,
+        database=values["POSTGRES_DB"],
+        user=values["POSTGRES_USER"],
+        password=values["POSTGRES_PASSWORD"],
+        sslmode=values.get("POSTGRES_SSLMODE", "disable"),
+        admin_database=values.get("POSTGRES_ADMIN_DB", "postgres"),
     )

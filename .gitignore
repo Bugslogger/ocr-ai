@@ -9,3 +9,4 @@ venv/
 /AI/output/
 .ipynb_checkpoints
 /logs/
+storage/.env

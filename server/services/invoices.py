@@ -63,14 +63,20 @@ class InvoiceProcessor:
             self.save_upload(stream, filename, pdf)
 
             # Lazy import: server startup and rejected uploads load no AI models.
-            from AI.main import doc_pipeline
-
             options = {"backend": backend}
             if notes is not None:
                 options["notes"] = notes
             if progress is not None:
                 options["progress"] = progress
             destination = Path(output_path) if output_path is not None else Path(folder) / "output"
+            if os.getenv("INVOICE_DB_ENABLED", "false").lower() in {"true", "1", "yes"}:
+                from storage.pipeline import extract_lookup_classify_store
+
+                stored = extract_lookup_classify_store(
+                    pdf, output_path=destination, source_filename=filename, **options,
+                )
+                return stored["extraction"]
+            from AI.main import doc_pipeline
             return doc_pipeline(pdf, destination, **options)
 
     @staticmethod

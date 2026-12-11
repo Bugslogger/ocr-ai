@@ -38,25 +38,34 @@ The Docker dependency list also includes the driver through `deps.txt`.
 
 ## PostgreSQL setup
 
-Create a local database using `psql` or pgAdmin:
+The connector automatically creates the configured database if it does not
+exist. It connects to the administrative database in `POSTGRES_ADMIN_DB`
+(default: `postgres`) to perform this operation. The PostgreSQL user must have
+permission to create databases. Manual creation is also possible:
 
 ```sql
-CREATE DATABASE ocr_ai;
+CREATE DATABASE "ocr-items";
 ```
 
-Set the connection variables before running the pipeline:
+Set the connection values in `storage/.env` before running the pipeline:
 
-```powershell
-$env:POSTGRES_HOST = "localhost"
-$env:POSTGRES_PORT = "5432"
-$env:POSTGRES_DB = "ocr_ai"
-$env:POSTGRES_USER = "postgres"
-$env:POSTGRES_PASSWORD = "your-password"
-$env:POSTGRES_SSLMODE = "disable"
+```dotenv
+POSTGRES_HOST=zealfaith.cnra46qki8mv.ap-south-1.rds.amazonaws.com
+POSTGRES_PORT=5432
+POSTGRES_DB=ocr-items
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=your-password
+POSTGRES_ADMIN_DB=postgres
+POSTGRES_SSLMODE=disable
 ```
 
-Defaults are `localhost:5432`, database `ocr_ai`, user `postgres`, and an empty
-password. The schema is created automatically on the first successful run.
+The connector reads `storage/.env` only. It does not use process environment
+overrides or hardcoded database credentials. The database schema is created
+automatically on the first successful run.
+
+Connection attempts, successful connections, automatic database creation,
+schema initialization, and failures are emitted through the `storage.db`
+logger. Credentials are excluded from log messages.
 
 ## Command-line usage
 

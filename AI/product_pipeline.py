@@ -80,7 +80,7 @@ def _identify(item, generate):
 
 
 @timed_pipeline("identifying_products")
-def identify_products(invoice_data, output_path=None, *, generate=None, progress=None):
+def identify_products(invoice_data, output_path=None, *, generate=None, progress=None, item_filter=None):
     """Return positional product profiles without modifying the input invoice.
 
     Accepts extracted or classified invoice JSON. Missing data fields are allowed;
@@ -105,6 +105,8 @@ def identify_products(invoice_data, output_path=None, *, generate=None, progress
     with timed_lock(pipeline_lock(), "product_pipeline_lock_wait"):
         for invoice_index, invoice in enumerate(invoice_data["invoices"]):
             for item_index, item in enumerate(invoice["item_level"]):
+                if item_filter is not None and not item_filter(invoice_index, item_index, item, invoice):
+                    continue
                 if generate is None and any((item.get(key) or "").strip() for key in
                                             ("product_description", "simplified_description")):
                     report("loading_product_model")

@@ -10,15 +10,26 @@ Install the database driver:
 python -m pip install -r storage/requirements.txt
 ```
 
-Configure the local database with environment variables:
+Configure the database only in `storage/.env`:
 
-```powershell
-$env:POSTGRES_HOST = "localhost"
-$env:POSTGRES_PORT = "5432"
-$env:POSTGRES_DB = "ocr_ai"
-$env:POSTGRES_USER = "postgres"
-$env:POSTGRES_PASSWORD = "your-password"
+```dotenv
+POSTGRES_HOST=zealfaith.cnra46qki8mv.ap-south-1.rds.amazonaws.com
+POSTGRES_PORT=5432
+POSTGRES_DB=ocr-items
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=your-password
+POSTGRES_ADMIN_DB=postgres
+POSTGRES_SSLMODE=disable
 ```
+
+The password must remain in `storage/.env`; this file is ignored by Git.
+
+Database connection, database-creation, and schema-initialization events are
+logged through the `storage.db` logger. Passwords are never written to logs.
+
+If `ocr-items` does not exist, the connector creates it automatically using
+the configured administrative database. The configured user must have
+permission to create databases.
 
 Run it from the repository root:
 
@@ -45,3 +56,17 @@ print(result["document_id"], result["item_count"])
 ```
 
 The pipeline does not run tariff lookup or modify the existing `AI.main` flow.
+
+## Database-aware upload flow
+
+The API can use `extract_lookup_classify_store()` when
+`INVOICE_DB_ENABLED=true`:
+
+1. Extract the invoice into JSON.
+2. Look up every SKU in previously stored documents.
+3. Reuse stored item classification for matching SKUs.
+4. Run product identification and HS/HTS retrieval only for new SKUs.
+5. Store the completed invoice and all item details.
+6. Return the final JSON response to the caller.
+
+The normal behavior remains active when `INVOICE_DB_ENABLED=false`.

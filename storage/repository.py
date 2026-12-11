@@ -102,3 +102,26 @@ def store_extraction(connection, extracted: dict[str, Any], *, source_filename: 
                     (bool(exists), invoice_id, item_index),
                 )
     return document_id
+
+
+def lookup_skus(connection, skus: set[str]) -> dict[str, dict[str, Any]]:
+    """Return the most recent stored item for each SKU, if one exists."""
+    matches = {}
+    for sku in sorted({value.strip() for value in skus if isinstance(value, str) and value.strip()}):
+        row = connection.execute(
+            """SELECT existing_item.id, existing_item.item_data,
+                      existing_item.sku_exists_in_previous_documents
+               FROM extracted_items existing_item
+               JOIN extracted_invoices existing_invoice
+                 ON existing_invoice.id = existing_item.invoice_id
+               JOIN invoice_documents existing_document
+                 ON existing_document.id = existing_invoice.document_id
+               WHERE existing_item.sku_code = %s
+               ORDER BY existing_document.created_at DESC, existing_item.id DESC
+               LIMIT 1""",
+            (sku,),
+        ).fetchone()
+        if row:
+            matches[sku] = {"id": row[0], "item_data": row[1],
+                            "sku_exists_in_previous_documents": row[2]}
+    return matches

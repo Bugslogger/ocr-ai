@@ -13,7 +13,21 @@ from AI.performance import timed_pipeline, timed_lock
 from AI.utils import extract_doc, format_json, make_generator
 
 from .db import connect, initialize_schema
-from .repository import store_extraction
+from .repository import lookup_skus, store_extraction
+
+
+def _extract_document(pdf: Path, destination: Path, *, models, generate, report):
+    report("loading_models")
+    bundle = models if models is not None else {"qwen": download_qwen()}
+    generator = generate or make_generator(**bundle["qwen"])
+    extract_doc(pdf, destination, bundle.get("ocr"), progress=report)
+    report("extracting_json")
+    return format_json(
+        cleaned_text=(destination / "extracted_text.txt").read_text(encoding="utf-8"),
+        layout_text=(destination / "layout_aware_text.txt").read_text(encoding="utf-8"),
+        output_path=destination,
+        generate=generator,
+    ), generator
 
 
 @timed_pipeline("postgres_item_pipeline")
@@ -37,17 +51,7 @@ def extract_and_store(pdf_path: str | Path, *, output_path: str | Path | None = 
     db = connection or connect()
 
     def run(destination: Path) -> dict[str, Any]:
-        report("loading_models")
-        bundle = models if models is not None else {"qwen": download_qwen()}
-        generator = generate or make_generator(**bundle["qwen"])
-        extract_doc(pdf, destination, bundle.get("ocr"), progress=report)
-        report("extracting_json")
-        extracted = format_json(
-            cleaned_text=(destination / "extracted_text.txt").read_text(encoding="utf-8"),
-            layout_text=(destination / "layout_aware_text.txt").read_text(encoding="utf-8"),
-            output_path=destination,
-            generate=generator,
-        )
+        extracted, _ = _extract_document(pdf, destination, models=models, generate=generate, report=report)
         report("initializing_database")
         initialize_schema(db)
         report("storing_items")
@@ -67,6 +71,96 @@ def extract_and_store(pdf_path: str | Path, *, output_path: str | Path | None = 
         with timed_lock(pipeline_lock(), "postgres_item_pipeline_lock_wait"):
             if output_path is None:
                 with TemporaryDirectory(prefix="postgres_item_pipeline_") as folder:
+                    return run(Path(folder))
+            destination = Path(output_path).expanduser().resolve()
+            destination.mkdir(parents=True, exist_ok=True)
+            return run(destination)
+    finally:
+        if owns_connection:
+            db.close()
+
+
+@timed_pipeline("postgres_lookup_pipeline")
+def extract_lookup_classify_store(
+    pdf_path: str | Path, *, output_path: str | Path | None = None,
+    source_filename: str | None = None, models: dict[str, Any] | None = None,
+    generate: Callable | None = None, connection=None, progress: Callable[[str], None] | None = None,
+    catalog_path: str | Path | None = None, national_path: str | Path | None = None,
+    backend: str = "catalog", notes: str | None = None,
+) -> dict[str, Any]:
+    """Extract, reuse SKU matches, classify misses, and store the final result."""
+    pdf = Path(pdf_path).expanduser().resolve()
+    if not pdf.is_file():
+        raise FileNotFoundError(pdf)
+    report = progress or (lambda stage: None)
+    owns_connection = connection is None
+    db = connection or connect()
+
+    def run(destination: Path) -> dict[str, Any]:
+        extracted, generator = _extract_document(
+            pdf, destination, models=models, generate=generate, report=report)
+        report("initializing_database")
+        initialize_schema(db)
+
+        items = [
+            item
+            for invoice in extracted["invoices"]
+            for item in invoice["item_level"]
+        ]
+        report("checking_skus")
+        cached = lookup_skus(db, {item.get("sku_code") for item in items})
+        cached_keys = set(cached)
+        classification_fields = {
+            "country_of_manufacture", "hs_code", "hs6_code",
+            "manufacturing_country_hts_code", "destination_country_hts_code",
+            "destination_tariff_code", "classification_reason", "confidence",
+            "needs_review", "validation_note", "hts_origin_country", "hts_origin_iso",
+            "hts_destination_country", "hts_destination_iso", "hts_extraction_source",
+            "manufacturing_country_hts_source", "destination_country_hts_source",
+            "invoice_tariff_codes", "candidate_hs", "product_identification",
+        }
+        for invoice in extracted["invoices"]:
+            for item in invoice["item_level"]:
+                sku = item.get("sku_code")
+                match = cached.get(sku.strip()) if isinstance(sku, str) else None
+                if not match:
+                    continue
+                prior = match["item_data"] or {}
+                for field in classification_fields:
+                    if field in prior and prior[field] is not None:
+                        item[field] = prior[field]
+                item["database_match"] = {
+                    "source": "postgresql", "item_id": match["id"],
+                    "sku": sku, "reused_classification": True,
+                }
+
+        from AI.main import classify_parsed
+        report("classifying_new_items")
+        result = classify_parsed(
+            extracted, destination, catalog_path=catalog_path, national_path=national_path,
+            backend=backend, generate=generator, progress=report, notes=notes,
+            item_filter=lambda i, j, item, invoice: (
+                not isinstance(item.get("sku_code"), str)
+                or item.get("sku_code").strip() not in cached_keys
+            ),
+        )
+        report("storing_items")
+        document_id = store_extraction(
+            db, result, source_filename=source_filename or pdf.name, source_path=str(pdf),
+        )
+        report("completed")
+        return {
+            "document_id": document_id,
+            "invoice_count": len(result["invoices"]),
+            "item_count": sum(len(invoice["item_level"]) for invoice in result["invoices"]),
+            "database_match_count": len(cached),
+            "extraction": result,
+        }
+
+    try:
+        with timed_lock(pipeline_lock(), "postgres_lookup_pipeline_lock_wait"):
+            if output_path is None:
+                with TemporaryDirectory(prefix="postgres_lookup_pipeline_") as folder:
                     return run(Path(folder))
             destination = Path(output_path).expanduser().resolve()
             destination.mkdir(parents=True, exist_ok=True)

@@ -376,7 +376,7 @@ def _format_json_single(*, cleaned_text, layout_text, system_prompt, generate,
 
 
 @timed_pipeline("retrieving_tariffs")
-def fetch_hts(parsed_json, retriever):
+def fetch_hts(parsed_json, retriever, item_filter=None):
     """Return candidates keyed by invoice and item position, never by SKU."""
     from .tariff import needs_tariff_lookup, invoice_only_matches
 
@@ -387,16 +387,21 @@ def fetch_hts(parsed_json, retriever):
         )}
         for i, invoice in enumerate(parsed_json["invoices"])
         for j, item in enumerate(invoice["item_level"])
+        if item_filter is None or item_filter(i, j, item, invoice)
     ]
 
 
 @timed_pipeline("classifying_items")
-def update_invoice(parsed_json, db_matches_output, generate):
+def update_invoice(parsed_json, db_matches_output, generate, item_filter=None):
     from .tariff import classify_item
 
     for match in db_matches_output:
-        invoice = parsed_json["invoices"][match["invoice_index"]]
-        item = invoice["item_level"][match["item_index"]]
-        with timed_stage("classifying_item", invoice_index=match["invoice_index"], item_index=match["item_index"]):
+        invoice_index = match["invoice_index"]
+        item_index = match["item_index"]
+        invoice = parsed_json["invoices"][invoice_index]
+        item = invoice["item_level"][item_index]
+        if item_filter is not None and not item_filter(invoice_index, item_index, item, invoice):
+            continue
+        with timed_stage("classifying_item", invoice_index=invoice_index, item_index=item_index):
             item.update(classify_item(item, invoice["order_level"], match, generate))
     return parsed_json
