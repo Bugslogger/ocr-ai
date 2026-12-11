@@ -19,7 +19,7 @@ POSTGRES_DB=ocr-items
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=your-password
 POSTGRES_ADMIN_DB=postgres
-POSTGRES_SSLMODE=disable
+POSTGRES_SSLMODE=require
 ```
 
 The password must remain in `storage/.env`; this file is ignored by Git.
@@ -65,8 +65,9 @@ The API can use `extract_lookup_classify_store()` when
 1. Extract the invoice into JSON.
 2. Look up every SKU in previously stored documents.
 3. Reuse stored item classification for matching SKUs.
-4. Run product identification and HS/HTS retrieval only for new SKUs.
-5. Store the completed invoice and all item details.
-6. Return the final JSON response to the caller.
+4. If every SKU matches, return immediately without classification or a new DB insert.
+5. Run product identification and HS/HTS retrieval only for new SKUs in mixed/new invoices.
+6. Store the completed invoice and all item details for mixed/new invoices.
+7. Return the final JSON response to the caller.
 
 The normal behavior remains active when `INVOICE_DB_ENABLED=false`.

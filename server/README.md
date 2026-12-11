@@ -20,7 +20,8 @@ the JSON response. Database connection settings are documented in
 The response remains the normal invoice JSON. Items reused from PostgreSQL
 include a `database_match` object containing `source: "postgresql"` and the
 matched stored item ID. New items are classified and stored before the response
-is returned.
+is returned. If every SKU in the invoice matches PostgreSQL, classification and
+new database insertion are skipped and the cached result is returned directly.
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/invoices/extract \

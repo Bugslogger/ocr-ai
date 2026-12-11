@@ -1,8 +1,10 @@
 """Persistence operations for the extracted invoice contract."""
 
 import json
+import logging
 from typing import Any
 
+logger = logging.getLogger(__name__)
 
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
@@ -12,6 +14,8 @@ def store_extraction(connection, extracted: dict[str, Any], *, source_filename: 
                      source_path: str | None = None) -> int:
     """Store an extraction, then check historical SKUs, and return its ID."""
     invoices = extracted.get("invoices", [])
+    item_count = sum(len(invoice.get("item_level", [])) for invoice in invoices)
+    logger.info("Storing extracted document: invoices=%d items=%d", len(invoices), item_count)
     with connection.transaction():
         document = connection.execute(
             """INSERT INTO invoice_documents
@@ -101,6 +105,8 @@ def store_extraction(connection, extracted: dict[str, Any], *, source_filename: 
                        WHERE invoice_id = %s AND item_index = %s""",
                     (bool(exists), invoice_id, item_index),
                 )
+    logger.info("Stored extracted document: document_id=%s invoices=%d items=%d",
+                document_id, len(invoices), item_count)
     return document_id
 
 
@@ -124,4 +130,5 @@ def lookup_skus(connection, skus: set[str]) -> dict[str, dict[str, Any]]:
         if row:
             matches[sku] = {"id": row[0], "item_data": row[1],
                             "sku_exists_in_previous_documents": row[2]}
+    logger.info("SKU lookup completed: requested=%d matched=%d", len(skus), len(matches))
     return matches

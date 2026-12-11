@@ -56,7 +56,7 @@ POSTGRES_DB=ocr-items
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=your-password
 POSTGRES_ADMIN_DB=postgres
-POSTGRES_SSLMODE=disable
+POSTGRES_SSLMODE=require
 ```
 
 The connector reads `storage/.env` only. It does not use process environment

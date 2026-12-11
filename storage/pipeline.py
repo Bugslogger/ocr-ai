@@ -134,6 +134,24 @@ def extract_lookup_classify_store(
                     "sku": sku, "reused_classification": True,
                 }
 
+        all_items_known = bool(items) and all(
+            isinstance(item.get("sku_code"), str) and item.get("sku_code").strip() in cached_keys
+            for item in items
+        )
+        if all_items_known:
+            # No product model, tariff backend, or classification call is
+            # needed when every item has a known exact SKU match.
+            report("database_matches_complete")
+            save_json(destination / "final_classification.json", extracted)
+            report("completed")
+            return {
+                "document_id": None,
+                "invoice_count": len(extracted["invoices"]),
+                "item_count": len(items),
+                "database_match_count": len(cached),
+                "extraction": extracted,
+            }
+
         from AI.main import classify_parsed
         report("classifying_new_items")
         result = classify_parsed(
