@@ -38,6 +38,29 @@ class ChunkExtractionTests(TestCase):
     def setUp(self):
         self.enterContext(patch.dict(EXTRACTION_CONFIG, {"layout_aware": True}))
 
+    def test_export_fallback_waits_for_origin_evidence_in_later_chunks(self):
+        plain, layout = document(pages=2)
+
+        def budget(messages, reserve):
+            if len(spatial(messages)["pages"]) > 1:
+                raise ContextBudgetError("split")
+
+        for later_evidence, later_origin, expected in (
+            (False, None, "AUSTRALIA"), (True, "JAPAN", "JAPAN"), (True, None, None),
+        ):
+            with self.subTest(later_evidence=later_evidence, later_origin=later_origin):
+                first = fragment(export_country="AUSTRALIA")
+                first["invoices"][0]["has_origin_evidence"] = False
+                second = fragment(continuation=True, origin_country=later_origin)
+                second["invoices"][0]["has_origin_evidence"] = later_evidence
+                generate = Mock(side_effect=[json.dumps(first), json.dumps(second)])
+                generate.check_budget = budget
+
+                result = format_json(cleaned_text=plain, layout_text=layout, generate=generate)
+
+                self.assertEqual(result["invoices"][0]["order_level"]["origin_country"], expected)
+                self.assertNotIn("has_origin_evidence", result["invoices"][0])
+
     def test_reported_57644_token_input_is_rejected_by_cpu_preflight(self):
         tokenizer = Mock()
         tokenizer.encode.return_value = range(57644)

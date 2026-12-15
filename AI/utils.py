@@ -272,6 +272,21 @@ def apply_receiver_name_policy(invoice_data):
     return invoice_data
 
 
+def apply_export_origin_fallback(invoice_data):
+    """Use export as invoice origin when the source has no origin declaration."""
+    for invoice in invoice_data["invoices"]:
+        has_origin_evidence = invoice.pop("has_origin_evidence", None)
+        order = invoice["order_level"]
+        export_country = order.get("export_country") or ""
+        if (has_origin_evidence is False
+                and not (order.get("origin_country") or "").strip()
+                and export_country.strip()
+                and not any((item.get("country_of_manufacture") or "").strip()
+                            for item in invoice["item_level"])):
+            order["origin_country"] = export_country
+    return invoice_data
+
+
 @timed_pipeline("extracting_json")
 def format_json(Qtokenizer=None, Qmodel=None, system_prompt=None, *, cleaned_text,
                 output_path=None, generate=None, layout_text=None):
@@ -291,7 +306,7 @@ def _format_json_single(*, cleaned_text, layout_text, system_prompt, generate,
                         output_path=None, chunk_context=None):
     from .model_config import Qconfig, EXTRACTION_CONFIG
     from .prompt import EXTRACT_SYSTEM_PROMPT, LAYOUT_INPUT_PROMPT, extraction_prompt
-    from .schema import validate_invoice
+    from .schema import MODEL_INVOICE_SCHEMA, validate_invoice_schema
     from .layout_input import compact_layout_text
 
     if not cleaned_text.strip():
@@ -330,7 +345,9 @@ def _format_json_single(*, cleaned_text, layout_text, system_prompt, generate,
                     from .extraction_chunks import validate_chunk
                     parsed = validate_chunk(value)
                 else:
-                    parsed = apply_receiver_name_policy(validate_invoice(value))
+                    parsed = apply_receiver_name_policy(
+                        apply_export_origin_fallback(validate_invoice_schema(value, MODEL_INVOICE_SCHEMA))
+                    )
         except ValueError as error:
             if isinstance(error, json.JSONDecodeError):
                 kind = "invalid JSON"
