@@ -1,7 +1,8 @@
 """Connection and schema management for the item storage database."""
 
-from pathlib import Path
+from contextlib import contextmanager
 import logging
+from pathlib import Path
 
 from .config import PostgresConfig, load_config
 
@@ -9,33 +10,40 @@ SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 logger = logging.getLogger(__name__)
 
 
-def connect(config: PostgresConfig | None = None):
-    """Open a PostgreSQL connection. psycopg is imported only when used."""
+@contextmanager
+def log_database_errors(operation: str):
     try:
-        import psycopg
-    except ImportError as exc:
-        raise RuntimeError(
-            "PostgreSQL support requires psycopg. Install storage/requirements.txt."
-        ) from exc
-    settings = config or load_config()
-    logger.info(
-        "PostgreSQL connection starting: host=%s port=%s database=%s user=%s sslmode=%s",
-        settings.host, settings.port, settings.database, settings.user, settings.sslmode,
-    )
-    try:
-        ensure_database(settings)
-        connection = psycopg.connect(**settings.connection_kwargs())
-        logger.info(
-            "PostgreSQL connection established: host=%s port=%s database=%s",
-            settings.host, settings.port, settings.database,
-        )
-        return connection
-    except Exception:
-        logger.exception(
-            "PostgreSQL connection failed: host=%s port=%s database=%s",
-            settings.host, settings.port, settings.database,
+        yield
+    except Exception as exc:
+        # PostgreSQL error details can contain values from the failing row.
+        logger.error(
+            "PostgreSQL operation failed: operation=%s error_type=%s sqlstate=%s",
+            operation, type(exc).__name__, getattr(exc, "sqlstate", None) or "unavailable",
         )
         raise
+
+
+def connect(config: PostgresConfig | None = None):
+    """Open a PostgreSQL connection. psycopg is imported only when used."""
+    with log_database_errors("connect"):
+        try:
+            import psycopg
+        except ImportError as exc:
+            raise RuntimeError(
+                "PostgreSQL support requires psycopg. Install storage/requirements.txt."
+            ) from exc
+        settings = config or load_config()
+        logger.info(
+            "PostgreSQL connection starting: host=%s port=%s database=%s user=%s sslmode=%s",
+            settings.host, settings.port, settings.database, settings.user, settings.sslmode,
+        )
+        ensure_database(settings)
+        connection = psycopg.connect(**settings.connection_kwargs())
+    logger.info(
+        "PostgreSQL connection established: host=%s port=%s database=%s",
+        settings.host, settings.port, settings.database,
+    )
+    return connection
 
 
 def ensure_database(config: PostgresConfig | None = None) -> None:
@@ -80,9 +88,10 @@ def ensure_database(config: PostgresConfig | None = None) -> None:
 def initialize_schema(connection) -> None:
     """Create storage tables and indexes if they do not already exist."""
     logger.info("Initializing PostgreSQL item-storage schema")
-    statements = [statement.strip() for statement in
-                  SCHEMA_PATH.read_text(encoding="utf-8").split(";") if statement.strip()]
-    for statement in statements:
-        connection.execute(statement)
-    connection.commit()
+    with log_database_errors("initialize schema"):
+        statements = [statement.strip() for statement in
+                      SCHEMA_PATH.read_text(encoding="utf-8").split(";") if statement.strip()]
+        for statement in statements:
+            connection.execute(statement)
+        connection.commit()
     logger.info("PostgreSQL item-storage schema initialized")

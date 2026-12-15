@@ -14,7 +14,7 @@ from AI.model import download_qwen, pipeline_lock
 from AI.performance import timed_pipeline, timed_lock
 from AI.utils import extract_doc, format_json, make_generator, save_json
 
-from .db import connect, initialize_schema
+from .db import connect, initialize_schema, log_database_errors
 from .repository import lookup_skus, store_extraction
 
 logger = logging.getLogger(__name__)
@@ -113,7 +113,10 @@ def extract_lookup_classify_store(
             for item in invoice["item_level"]
         ]
         report("checking_skus")
-        cached = lookup_skus(db, {item.get("sku_code") for item in items})
+        # End the read transaction before classification so the later writes
+        # can commit in their own top-level transactions.
+        with log_database_errors("look up SKUs"), db.transaction():
+            cached = lookup_skus(db, {item.get("sku_code") for item in items})
         cached_keys = set(cached)
         logger.info("Database SKU check: total_items=%d matched_skus=%d", len(items), len(cached))
         def is_cached(item: dict[str, Any]) -> bool:

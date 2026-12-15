@@ -4,6 +4,8 @@ import json
 import logging
 from typing import Any
 
+from .db import log_database_errors
+
 logger = logging.getLogger(__name__)
 
 def _json(value: Any) -> str:
@@ -16,7 +18,7 @@ def store_extraction(connection, extracted: dict[str, Any], *, source_filename: 
     invoices = extracted.get("invoices", [])
     item_count = sum(len(invoice.get("item_level", [])) for invoice in invoices)
     logger.info("Storing extracted document: invoices=%d items=%d", len(invoices), item_count)
-    with connection.transaction():
+    with log_database_errors("insert invoice and items"), connection.transaction():
         document = connection.execute(
             """INSERT INTO invoice_documents
                (source_filename, source_path, invoice_count, extraction)
@@ -77,7 +79,7 @@ def store_extraction(connection, extracted: dict[str, Any], *, source_filename: 
 
     # The full document and every item are committed before SKU checking.
     # Exclude the current document so this means "seen in an earlier document".
-    with connection.transaction():
+    with log_database_errors(f"update historical SKU flags for document {document_id}"), connection.transaction():
         for invoice_index, invoice in enumerate(invoices):
             invoice_id = connection.execute(
                 """SELECT id FROM extracted_invoices
