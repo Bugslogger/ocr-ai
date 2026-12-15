@@ -20,8 +20,9 @@ the JSON response. Database connection settings are documented in
 The response remains the normal invoice JSON. Items reused from PostgreSQL
 include a `database_match` object containing `source: "postgresql"` and the
 matched stored item ID. New items are classified and stored before the response
-is returned. If every SKU in the invoice matches PostgreSQL, classification and
-new database insertion are skipped and the cached result is returned directly.
+is returned. If every SKU matches PostgreSQL, the pipeline skips classification
+and reuses the saved items. For every completed background job, PostgreSQL
+stores the full result with its job ID, including any reused items.
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/invoices/extract \
@@ -29,7 +30,14 @@ curl -X POST http://localhost:8000/api/v1/invoices/extract \
   -F 'notes=Please verify the country of origin'
 # Use the returned job_id:
 curl http://localhost:8000/api/v1/invoices/jobs/JOB_ID
+# Retrieve the invoice JSON saved in PostgreSQL:
+curl http://localhost:8000/api/v1/invoices/jobs/JOB_ID/result
 ```
+
+The saved result remains available after temporary job files are removed or the
+API restarts. The result endpoint returns `404` until a result is saved. It
+requires PostgreSQL to be enabled and applies to background jobs saved after
+the feature is deployed.
 
 For live progress, connect to `/ws/invoices/jobs/JOB_ID`. On completion, the job snapshot contains the extracted JSON in `result`. This change avoids holding an HTTP request open for inference; it does not speed up OCR or model execution, and upload/validation still take time. The existing `POST /api/v1/invoices/jobs` remains available with the same background behavior.
 
@@ -370,7 +378,7 @@ Each extraction worker lazily loads and reuses its own Qwen and PaddleOCR model 
 
 Job metadata and final results are saved atomically under `INVOICE_JOB_DIR`, which defaults to `/workspace/output/invoice_jobs`. The uploaded PDF is deleted when processing finishes. Queued jobs save `extracted_text.txt` directly under `INVOICE_JOB_DIR/<job_id>/` after text extraction. This UTF-8 file contains only extracted text and remains available even if a later processing stage fails. After a successful final result is sent by HTTP polling, WebSocket, or Socket.IO, other artifacts and job metadata are deleted; `extracted_text.txt` is retained until manually removed. The initial `202` and progress messages do not trigger deletion. Failed jobs and successful results that have not been sent remain on disk. Cleanup never removes another job's directory.
 
-Delivered results remain in process memory for polling and reconnects until the API restarts; they no longer survive a restart. Clients should save the final JSON they receive. Synchronous extraction and direct upload WebSockets already remove their temporary PDFs and pipeline artifacts when processing exits.
+Delivered job snapshots remain in process memory for polling and reconnects until the API restarts. When PostgreSQL is enabled, use `GET /api/v1/invoices/jobs/{job_id}/result` to retrieve the saved JSON after a restart. Synchronous extraction and direct upload WebSockets remove their temporary PDFs and pipeline artifacts when processing exits.
 
 Run one API worker per GPU. Use the normal server command without `--reload` while processing invoices: a restart or automatic reload interrupts active/queued jobs. Interrupted jobs are marked failed when polled after their owner exits; they are not automatically resumed and must be submitted again. Successful results remain on disk until delivery. These full-pipeline jobs are separate from the older OCR-only `/api/v1/jobs` endpoints.
 

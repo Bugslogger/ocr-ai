@@ -1,11 +1,15 @@
 CREATE TABLE IF NOT EXISTS invoice_documents (
     id BIGSERIAL PRIMARY KEY,
+    job_id TEXT,
     source_filename TEXT,
     source_path TEXT,
     invoice_count INTEGER NOT NULL,
     extraction JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE invoice_documents ADD COLUMN IF NOT EXISTS job_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_invoice_documents_job_id ON invoice_documents (job_id);
 
 CREATE TABLE IF NOT EXISTS extracted_invoices (
     id BIGSERIAL PRIMARY KEY,

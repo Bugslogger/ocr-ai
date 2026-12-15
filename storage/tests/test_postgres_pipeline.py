@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -48,5 +49,68 @@ class PostgresPipelineTests(unittest.TestCase):
                         self.assertIsNone(second["document_id"])
                         self.assertEqual(second["database_match_count"], 1)
                         classify.assert_called_once()
+
+                self._verify_saved_job_results(connect, observer)
             finally:
                 observer.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+
+    def _verify_saved_job_results(self, connect, observer):
+        import pymupdf
+        from fastapi.testclient import TestClient
+
+        from server.app import app
+        from server.services.invoice_jobs import InvoiceJobService
+
+        def extract(*args, **kwargs):
+            return {"invoices": [{
+                "order_level": {}, "shipment": {},
+                "item_level": [{"sku_code": "SKU-1"}, {"sku_code": "SKU-2"}],
+            }]}, None
+
+        with pymupdf.open() as document:
+            document.new_page()
+            pdf = document.tobytes()
+
+        # Simulate a database created before invoice documents had a job ID.
+        observer.execute("ALTER TABLE invoice_documents DROP COLUMN job_id")
+        with TemporaryDirectory() as folder:
+            jobs = InvoiceJobService(root=Path(folder) / "worker")
+            with (
+                patch.dict(os.environ, {"INVOICE_DB_ENABLED": "true"}),
+                patch("storage.db.connect", side_effect=connect),
+                patch("storage.pipeline.connect", side_effect=connect),
+                patch("storage.pipeline._extract_document", side_effect=extract),
+                patch("AI.main.classify_parsed", side_effect=lambda parsed, *args, **kwargs: parsed) as classify,
+                patch("server.routes.invoices.invoice_jobs", jobs),
+                TestClient(app) as client,
+            ):
+                self.assertEqual(client.get(f"/api/v1/invoices/jobs/{uuid4().hex}/result").status_code, 404)
+                for cached_items in (1, 2):
+                    submitted = client.post("/api/v1/invoices/jobs", files={"file": ("invoice.pdf", pdf)})
+                    self.assertEqual(submitted.status_code, 202)
+                    job_id = submitted.json()["job_id"]
+                    path = f"/api/v1/invoices/jobs/{job_id}"
+
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline:
+                        job = client.get(path).json()
+                        if job["status"] in {"succeeded", "failed"}:
+                            break
+                        time.sleep(0.01)
+                    self.assertEqual(job["status"], "succeeded", job)
+
+                    fresh_jobs = InvoiceJobService(root=Path(folder) / "fresh")
+                    with patch("server.routes.invoices.invoice_jobs", fresh_jobs):
+                        saved = client.get(f"{path}/result")
+                    self.assertEqual(saved.status_code, 200)
+                    self.assertEqual(saved.headers["Cache-Control"], "no-store")
+                    self.assertEqual(saved.json(), job["result"])
+                    items = saved.json()["invoices"][0]["item_level"]
+                    self.assertEqual(sum("database_match" in item for item in items), cached_items)
+                    row = observer.execute(
+                        "SELECT extraction FROM invoice_documents WHERE job_id = %s", (job_id,),
+                    ).fetchone()
+                    self.assertEqual(row[0], saved.json())
+                classify.assert_called_once()
+                count = observer.execute("SELECT COUNT(*) FROM extracted_items").fetchone()[0]
+                self.assertEqual(count, 2)

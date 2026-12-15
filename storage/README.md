@@ -67,9 +67,11 @@ The API can use `extract_lookup_classify_store()` when
 1. Extract the invoice into JSON.
 2. Look up every SKU in previously stored documents.
 3. Reuse stored item classification for matching SKUs.
-4. If every SKU matches, return immediately without classification or a new DB insert.
+4. If every SKU matches, skip classification. For background jobs, save the full
+   result in `invoice_documents` with its job ID.
 5. Run product identification and HS/HTS retrieval only for new SKUs in mixed/new invoices.
-6. Store only newly classified items after HS/HTS classification completes.
+6. Add only newly classified items to `extracted_items`. The background job's
+   document includes all line items in its saved JSON.
 7. Return the final JSON response to the caller.
 
 The normal behavior remains active when `INVOICE_DB_ENABLED=false`.

@@ -53,7 +53,7 @@ class InvoiceProcessor:
     @timed_pipeline("invoice_request")
     def process(self, stream: BinaryIO, filename: str | None,
                 progress: Callable[[str], None] | None = None, *, notes: str | None = None,
-                output_path: Path | None = None) -> dict[str, Any]:
+                output_path: Path | None = None, job_id: str | None = None) -> dict[str, Any]:
         self.validate_filename(filename)
         backend = os.getenv("INVOICE_TARIFF_BACKEND", "weaviate")
         if backend not in {"catalog", "weaviate"}:
@@ -77,7 +77,7 @@ class InvoiceProcessor:
 
                 logger.info("Using database-aware invoice pipeline: filename=%s", filename)
                 stored = extract_lookup_classify_store(
-                    pdf, output_path=destination, source_filename=filename, **options,
+                    pdf, output_path=destination, source_filename=filename, job_id=job_id, **options,
                 )
                 return stored["extraction"]
             logger.info("Using standard invoice pipeline: filename=%s", filename)

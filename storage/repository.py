@@ -13,7 +13,8 @@ def _json(value: Any) -> str:
 
 
 def store_extraction(connection, extracted: dict[str, Any], *, source_filename: str | None = None,
-                     source_path: str | None = None) -> int:
+                     source_path: str | None = None, job_id: str | None = None,
+                     document_extraction: dict[str, Any] | None = None) -> int:
     """Store an extraction, then check historical SKUs, and return its ID."""
     invoices = extracted.get("invoices", [])
     item_count = sum(len(invoice.get("item_level", [])) for invoice in invoices)
@@ -21,10 +22,11 @@ def store_extraction(connection, extracted: dict[str, Any], *, source_filename: 
     with log_database_errors("insert invoice and items"), connection.transaction():
         document = connection.execute(
             """INSERT INTO invoice_documents
-               (source_filename, source_path, invoice_count, extraction)
-               VALUES (%s, %s, %s, %s::jsonb)
+               (source_filename, source_path, invoice_count, extraction, job_id)
+               VALUES (%s, %s, %s, %s::jsonb, %s)
                RETURNING id""",
-            (source_filename, source_path, len(invoices), _json(extracted)),
+            (source_filename, source_path, len(invoices),
+             _json(extracted if document_extraction is None else document_extraction), job_id),
         ).fetchone()
         document_id = document[0]
 
@@ -77,15 +79,7 @@ def store_extraction(connection, extracted: dict[str, Any], *, source_filename: 
                     ),
                 )
 
-    # The full document and every item are committed before SKU checking.
-    # Exclude the current document so this means "seen in an earlier document".
-    with log_database_errors(f"update historical SKU flags for document {document_id}"), connection.transaction():
-        for invoice_index, invoice in enumerate(invoices):
-            invoice_id = connection.execute(
-                """SELECT id FROM extracted_invoices
-                   WHERE document_id = %s AND invoice_index = %s""",
-                (document_id, invoice_index),
-            ).fetchone()[0]
+            # Exclude the current document when checking for previous occurrences.
             for item_index, item in enumerate(invoice.get("item_level", [])):
                 sku = item.get("sku_code")
                 if not isinstance(sku, str) or not sku.strip():
@@ -110,6 +104,15 @@ def store_extraction(connection, extracted: dict[str, Any], *, source_filename: 
     logger.info("Stored extracted document: document_id=%s invoices=%d items=%d",
                 document_id, len(invoices), item_count)
     return document_id
+
+
+def lookup_job_extraction(connection, job_id: str) -> dict[str, Any] | None:
+    """Return the full saved extraction for a queued invoice job."""
+    with log_database_errors("look up invoice job result"):
+        row = connection.execute(
+            "SELECT extraction FROM invoice_documents WHERE job_id = %s", (job_id,),
+        ).fetchone()
+    return row[0] if row is not None else None
 
 
 def lookup_skus(connection, skus: set[str]) -> dict[str, dict[str, Any]]:

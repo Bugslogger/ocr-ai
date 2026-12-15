@@ -245,7 +245,7 @@ class InvoiceJobService:
                 with pdf.open("rb") as stream:
                     value = self.processor.process(
                         stream, filename, progress=lambda stage: self._update(job_id, stage=stage),
-                        notes=data.get("notes"), output_path=pdf.parent,
+                        notes=data.get("notes"), output_path=pdf.parent, job_id=job_id,
                     )
                 with timed_stage("validating_api_result"):
                     result = InvoiceExtractionResponse.model_validate(value).model_dump(mode="json")
