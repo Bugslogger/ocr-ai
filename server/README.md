@@ -171,7 +171,7 @@ From another directory, supply the checkout path to Uvicorn:
 uvicorn --app-dir /workspace server.app:app --host 0.0.0.0 --port 8000
 ```
 
-Interactive API documentation is available at `http://localhost:8000/docs`. Importing the app does not load models or connect to the database. Qwen2.5-14B-Instruct-1M loads on the first full invoice request; PaddleOCR loads only for pages without usable embedded PDF text. Loaded models remain cached in that process. The default uses Qwen and mobile PaddleOCR on the first visible GPU. See [performance and memory settings](../AI/README.md#performance-and-memory-settings) for routing rules, device configuration, token limits, and stage timings. Use one worker per GPU unless memory is provisioned for multiple model copies.
+Interactive API documentation is available at `http://localhost:8000/docs`. Importing the app does not load models or connect to the database. Qwen2.5-7B-Instruct-1M loads on the first full invoice request; PaddleOCR loads only for pages without usable embedded PDF text. Loaded models remain cached in that process. The default uses Qwen and mobile PaddleOCR on the first visible GPU. See [performance and memory settings](../AI/README.md#performance-and-memory-settings) for routing rules, device configuration, token limits, and stage timings. Use one worker per GPU unless memory is provisioned for multiple model copies.
 
 Install dependencies with the same Python interpreter used to launch Uvicorn. For the existing `/workspace/server/venv` environment on the A100 host, use:
 
@@ -221,7 +221,7 @@ generation budgets. Database settings remain in `AI/config.py`. See the
 For example, set environment overrides before starting the server:
 
 ```bash
-export QWEN_MODEL_ID="Qwen/Qwen2.5-14B-Instruct-1M"
+export QWEN_MODEL_ID="Qwen/Qwen2.5-7B-Instruct-1M"
 export QWEN_DEVICE="cuda:0"
 export OCR_DEVICE="gpu:0"
 bash scripts/run_server.sh --host 0.0.0.0 --port 8000
@@ -252,9 +252,9 @@ No request body or PDF is required. The request waits until all three downloads 
       "location": "/workspace/.cache/huggingface/hub/models--PaddlePaddle--en_PP-OCRv5_mobile_rec/snapshots/rec-commit-hash"
     },
     {
-      "model_id": "Qwen/Qwen2.5-14B-Instruct-1M",
+      "model_id": "Qwen/Qwen2.5-7B-Instruct-1M",
       "revision": "qwen-commit-hash",
-      "location": "/workspace/.cache/huggingface/hub/models--Qwen--Qwen2.5-14B-Instruct-1M/snapshots/qwen-commit-hash"
+      "location": "/workspace/.cache/huggingface/hub/models--Qwen--Qwen2.5-7B-Instruct-1M/snapshots/qwen-commit-hash"
     }
   ]
 }

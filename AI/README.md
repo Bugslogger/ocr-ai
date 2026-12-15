@@ -81,7 +81,7 @@ For the API server, also install `server/requirements.txt`. Keep the full pipeli
 
 The AI requirements require PyTorch 2.10 or later and pin Transformers 4.57.1. The server requirements contain only API dependencies so both files can be installed in one environment without conflicting model-library pins. On a CUDA 12.8 host, install PyTorch first with `python -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cu128`. Torchvision and torchaudio are not required by this text-only Qwen/PaddleOCR flow. Use the same interpreter for installation and server startup.
 
-Model repositories are `PaddlePaddle/PP-OCRv5_mobile_det`, `PaddlePaddle/en_PP-OCRv5_mobile_rec`, and `Qwen/Qwen2.5-14B-Instruct-1M`. Qwen supports optional NF4 4-bit double quantization (`load_in_4bit` is currently `False` in `QWEN_QUANTIZATION_CONFIG`), BF16 compute by default (`QWEN_COMPUTE_DTYPE=auto` enables BF16/FP16 capability selection), SDPA attention, and one selected GPU without automatic CPU/disk offload. All use the shared Hugging Face cache and support `HF_TOKEN`. Override repositories with `OCR_DET_MODEL_ID`, `OCR_REC_MODEL_ID`, and `QWEN_MODEL_ID`; pin revisions with the corresponding `*_MODEL_REVISION` variables. The OCR loader supplies the downloaded local model directories to PaddleOCR.
+Model repositories are `PaddlePaddle/PP-OCRv5_mobile_det`, `PaddlePaddle/en_PP-OCRv5_mobile_rec`, and `Qwen/Qwen2.5-7B-Instruct-1M`. Qwen supports optional NF4 4-bit double quantization (`load_in_4bit` is currently `False` in `QWEN_QUANTIZATION_CONFIG`), BF16 compute by default (`QWEN_COMPUTE_DTYPE=auto` enables BF16/FP16 capability selection), SDPA attention, and one selected GPU without automatic CPU/disk offload. All use the shared Hugging Face cache and support `HF_TOKEN`. Override repositories with `OCR_DET_MODEL_ID`, `OCR_REC_MODEL_ID`, and `QWEN_MODEL_ID`; pin revisions with the corresponding `*_MODEL_REVISION` variables. The OCR loader supplies the downloaded local model directories to PaddleOCR.
 
 OCR settings: `OCR_DEVICE=gpu:0` (default), `OCR_DPI=250`, and `OCR_RECOGNITION_BATCH_SIZE=32`. Install the GPU framework in the same environment as the API. Do not install both Paddle engine packages together:
 
@@ -201,7 +201,7 @@ which model bundles are loaded across extraction workers in that API process.
 ## Performance and memory settings
 
 
-The default configuration places PaddleOCR on `gpu:0` and Qwen2.5-14B-Instruct-1M on `cuda:0`, sharing the first visible GPU.
+The default configuration places PaddleOCR on `gpu:0` and Qwen2.5-7B-Instruct-1M on `cuda:0`, sharing the first visible GPU.
 Background extraction uses `INVOICE_WORKERS=2` by default, with independent model copies and concurrent KV caches. GPU memory must accommodate both. Set `INVOICE_WORKERS=1` for serial processing. Use one Uvicorn process so all queued invoices share the same worker limit. Native-only PDFs do not render images or load PaddleOCR.
 `download_models(include_ocr=False)` loads only Qwen; the default helper call
 still explicitly loads both OCR and Qwen for callers that want to preload them.
@@ -271,7 +271,7 @@ quota. Lower it for tighter memory budgets, keeping it larger than the prompt
 plus the output ceiling. Large invoices can require more memory and generation
 work. Do not increase worker count to accelerate one invoice: each worker loads
 another model copy. Model/revision overrides take precedence over defaults;
-remove an old `QWEN_MODEL_ID` override when switching to Qwen2.5-14B-Instruct-1M. Restart the API
+remove an old `QWEN_MODEL_ID` override when switching to Qwen2.5-7B-Instruct-1M. Restart the API
 to replace models already cached in memory.
 
 Every processing stage emits a `performance` JSON log with `run_id`, `stage`,
