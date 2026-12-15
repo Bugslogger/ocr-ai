@@ -3,17 +3,16 @@
 ## Purpose
 
 The `storage` package provides an independent pipeline for extracting invoice
-items from PDFs and saving them to a local PostgreSQL database.
+items from PDFs and saving new classified items to PostgreSQL.
 
-It reuses the existing OCR and invoice JSON extraction code but does not run:
+It reuses the existing OCR and invoice JSON extraction code and uses PostgreSQL
+as an exact-SKU cache:
 
-- HS/tariff retrieval
-- Product identification
-- Tariff classification
-- Existing REST or WebSocket routes
-
-The existing `AI.main.doc_pipeline()` remains the tariff-capable pipeline; this
-storage package does not invoke its classification stage.
+- Known SKU: retrieve the complete stored item and return it in the response.
+- Unknown SKU: run product/HS/HTS classification, then persist the classified
+  item after classification completes.
+- Mixed invoice: return both cached and newly classified items; only new items
+  are inserted, avoiding duplicate known-SKU rows.
 
 ## Processing flow
 
@@ -22,8 +21,10 @@ PDF
   -> native PDF text extraction
   -> OCR fallback for scanned pages
   -> Qwen invoice JSON extraction
-  -> PostgreSQL schema initialization
-  -> invoice and item persistence
+  -> PostgreSQL SKU lookup
+  -> known items merged from DB / unknown items classified
+  -> newly classified items persisted
+  -> formatted JSON response
 ```
 
 ## Installation

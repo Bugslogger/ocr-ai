@@ -1,8 +1,8 @@
 # PostgreSQL item storage pipeline
 
-This is a separate pipeline from tariff classification. It reuses the existing
-PDF/native-text/OCR and Qwen invoice extraction stages, then stores every
-invoice and item in local PostgreSQL.
+This is a separate database-aware pipeline. It reuses the existing
+PDF/native-text/OCR and Qwen invoice extraction stages, uses exact SKU matches
+from PostgreSQL, and classifies only items that are not already stored.
 
 Install the database driver:
 
@@ -55,7 +55,9 @@ result = extract_and_store("invoice.pdf")
 print(result["document_id"], result["item_count"])
 ```
 
-The pipeline does not run tariff lookup or modify the existing `AI.main` flow.
+`extract_and_store()` is the extraction-only API. The invoice upload API uses
+the database-aware flow below, which calls the existing classification logic for
+unknown SKUs.
 
 ## Database-aware upload flow
 
@@ -67,7 +69,7 @@ The API can use `extract_lookup_classify_store()` when
 3. Reuse stored item classification for matching SKUs.
 4. If every SKU matches, return immediately without classification or a new DB insert.
 5. Run product identification and HS/HTS retrieval only for new SKUs in mixed/new invoices.
-6. Store the completed invoice and all item details for mixed/new invoices.
+6. Store only newly classified items after HS/HTS classification completes.
 7. Return the final JSON response to the caller.
 
 The normal behavior remains active when `INVOICE_DB_ENABLED=false`.

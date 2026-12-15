@@ -7,11 +7,12 @@ run product identification, tariff retrieval, or classification.
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Callable
+from copy import deepcopy
 import logging
 
 from AI.model import download_qwen, pipeline_lock
 from AI.performance import timed_pipeline, timed_lock
-from AI.utils import extract_doc, format_json, make_generator
+from AI.utils import extract_doc, format_json, make_generator, save_json
 
 from .db import connect, initialize_schema
 from .repository import lookup_skus, store_extraction
@@ -115,15 +116,10 @@ def extract_lookup_classify_store(
         cached = lookup_skus(db, {item.get("sku_code") for item in items})
         cached_keys = set(cached)
         logger.info("Database SKU check: total_items=%d matched_skus=%d", len(items), len(cached))
-        classification_fields = {
-            "country_of_manufacture", "hs_code", "hs6_code",
-            "manufacturing_country_hts_code", "destination_country_hts_code",
-            "destination_tariff_code", "classification_reason", "confidence",
-            "needs_review", "validation_note", "hts_origin_country", "hts_origin_iso",
-            "hts_destination_country", "hts_destination_iso", "hts_extraction_source",
-            "manufacturing_country_hts_source", "destination_country_hts_source",
-            "invoice_tariff_codes", "candidate_hs", "product_identification",
-        }
+        def is_cached(item: dict[str, Any]) -> bool:
+            sku = item.get("sku_code")
+            return isinstance(sku, str) and sku.strip() in cached_keys
+
         for invoice in extracted["invoices"]:
             for item in invoice["item_level"]:
                 sku = item.get("sku_code")
@@ -131,9 +127,11 @@ def extract_lookup_classify_store(
                 if not match:
                     continue
                 prior = match["item_data"] or {}
-                for field in classification_fields:
-                    if field in prior and prior[field] is not None:
-                        item[field] = prior[field]
+                # Return the complete previously stored item, not only its
+                # classification fields. The current invoice still supplies
+                # the surrounding invoice metadata.
+                if isinstance(prior, dict):
+                    item.update(prior)
                 item["database_match"] = {
                     "source": "postgresql", "item_id": match["id"],
                     "sku": sku, "reused_classification": True,
@@ -147,7 +145,10 @@ def extract_lookup_classify_store(
             # No product model, tariff backend, or classification call is
             # needed when every item has a known exact SKU match.
             report("database_matches_complete")
-            logger.info("All invoice SKUs matched PostgreSQL; skipping AI classification")
+            logger.info(
+                "All invoice SKUs matched PostgreSQL; skipping AI classification "
+                "and new-item insertion"
+            )
             save_json(destination / "final_classification.json", extracted)
             report("completed")
             return {
@@ -161,22 +162,26 @@ def extract_lookup_classify_store(
         from AI.main import classify_parsed
         new_item_count = sum(
             1 for item in items
-            if not isinstance(item.get("sku_code"), str)
-            or item.get("sku_code").strip() not in cached_keys
+            if not is_cached(item)
         )
         logger.info("New SKUs requiring AI HS/HTS classification: items=%d", new_item_count)
         report("classifying_new_items")
         result = classify_parsed(
             extracted, destination, catalog_path=catalog_path, national_path=national_path,
             backend=backend, generate=generator, progress=report, notes=notes,
-            item_filter=lambda i, j, item, invoice: (
-                not isinstance(item.get("sku_code"), str)
-                or item.get("sku_code").strip() not in cached_keys
-            ),
+            item_filter=lambda i, j, item, invoice: not is_cached(item),
         )
+        # Persist only newly classified items. Known SKUs were retrieved from
+        # PostgreSQL and must not create duplicate historical rows.
+        to_store = deepcopy(result)
+        stored_item_count = 0
+        for invoice in to_store["invoices"]:
+            invoice["item_level"] = [item for item in invoice["item_level"] if not is_cached(item)]
+            stored_item_count += len(invoice["item_level"])
         report("storing_items")
+        logger.info("Persisting newly classified items: items=%d", stored_item_count)
         document_id = store_extraction(
-            db, result, source_filename=source_filename or pdf.name, source_path=str(pdf),
+            db, to_store, source_filename=source_filename or pdf.name, source_path=str(pdf),
         )
         logger.info("Database-aware invoice pipeline stored result: document_id=%s", document_id)
         report("completed")
