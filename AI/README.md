@@ -81,7 +81,7 @@ For the API server, also install `server/requirements.txt`. Keep the full pipeli
 
 The AI requirements require PyTorch 2.10 or later and pin Transformers 4.57.1. The server requirements contain only API dependencies so both files can be installed in one environment without conflicting model-library pins. On a CUDA 12.8 host, install PyTorch first with `python -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cu128`. Torchvision and torchaudio are not required by this text-only Qwen/PaddleOCR flow. Use the same interpreter for installation and server startup.
 
-Model repositories are `PaddlePaddle/PP-OCRv5_mobile_det`, `PaddlePaddle/en_PP-OCRv5_mobile_rec`, and `Qwen/Qwen2.5-14B-Instruct-1M`. Qwen supports optional NF4 4-bit double quantization (`load_in_4bit` is currently `False` in `QWEN_QUANTIZATION_CONFIG`), BF16 compute by default (`QWEN_COMPUTE_DTYPE=auto` enables BF16/FP16 capability selection), SDPA attention, and one selected GPU without automatic CPU/disk offload. All use the shared Hugging Face cache and support `HF_TOKEN`. Override repositories with `OCR_DET_MODEL_ID`, `OCR_REC_MODEL_ID`, and `QWEN_MODEL_ID`; pin revisions with the corresponding `*_MODEL_REVISION` variables. The OCR loader supplies the downloaded local model directories to PaddleOCR.
+Model repositories are `PaddlePaddle/PP-OCRv5_mobile_det`, `PaddlePaddle/en_PP-OCRv5_mobile_rec`, and `Qwen/Qwen2.5-14B-Instruct-1M`. Qwen supports optional NF4 4-bit double quantization (`QWEN_LOAD_IN_4BIT=true`), BF16 compute by default (`QWEN_COMPUTE_DTYPE=auto` enables BF16/FP16 capability selection), SDPA attention, and one selected GPU without automatic CPU/disk offload. All use the shared Hugging Face cache and support `HF_TOKEN`. Override repositories with `OCR_DET_MODEL_ID`, `OCR_REC_MODEL_ID`, and `QWEN_MODEL_ID`; pin revisions with the corresponding `*_MODEL_REVISION` variables. The OCR loader supplies the downloaded local model directories to PaddleOCR.
 
 OCR settings: `OCR_DEVICE=gpu:0` (default), `OCR_DPI=250`, and `OCR_RECOGNITION_BATCH_SIZE=32`. Install the GPU framework in the same environment as the API. Do not install both Paddle engine packages together:
 
@@ -177,7 +177,7 @@ and `Oconfig` imports remain compatible through aliases.
 | `QWEN_QUANTIZATION_CONFIG` | Optional 4-bit NF4 and double quantization settings; disabled when `load_in_4bit=False` |
 | `QWEN_LOAD_CONFIG` | SDPA attention and low-memory model loading |
 | `QWEN_CHAT_TEMPLATE_CONFIG` | Chat formatting and thinking mode; thinking is disabled |
-| `QWEN_GENERATION_CONFIG` | Invoice extraction output budget: 10,000 tokens, temperature 0.0 |
+| `QWEN_GENERATION_CONFIG` | Invoice extraction output budget: 4,096 tokens, temperature 0.0 |
 | `GENERATION_DEFAULTS` | Direct generator defaults: 8,000 tokens, temperature 0.0 |
 | `PRODUCT_GENERATION_CONFIG` | Product identification budget: 1,000 tokens, temperature 0.0 |
 | `TARIFF_GENERATION_CONFIG` | Per-item classification budget: 700 tokens, temperature 0.0 |
@@ -215,9 +215,9 @@ still explicitly loads both OCR and Qwen for callers that want to preload them.
 | `OCR_RECOGNITION_BATCH_SIZE` | `32` | Text recognition crop batch size |
 | `QWEN_DEVICE` | `cuda:0` | GPU for all Qwen weights |
 | `QWEN_COMPUTE_DTYPE` | `bfloat16` | `auto`, `bfloat16`, `float16`, or `float32` compute dtype |
-| `QWEN_MAX_CONTEXT_TOKENS` | `92048` | Prompt plus output budget cap, bounded by model context; defaults allow 80,000 input tokens with the default output reserve and safety margin |
-| `QWEN_MAX_NEW_TOKENS` | `10000` | Requested extraction output ceiling, reduced to fit remaining context |
-| `QWEN_MIN_OUTPUT_TOKENS` | `4096` | Minimum remaining output capacity required after the safety margin |
+| `QWEN_MAX_CONTEXT_TOKENS` | `32768` | Prompt plus output budget cap, bounded by model context to limit GPU KV-cache memory |
+| `QWEN_MAX_NEW_TOKENS` | `4096` | Requested extraction output ceiling, reduced to fit remaining context |
+| `QWEN_MIN_OUTPUT_TOKENS` | `1024` | Minimum remaining output capacity required after the safety margin |
 
 Before generation, available output capacity is `context_limit - input_tokens - 2048`.
 The effective output ceiling is the smaller of the configured budget and available

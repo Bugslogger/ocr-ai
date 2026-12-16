@@ -5,6 +5,10 @@ This module performs no model loading, downloads, or framework imports.
 """
 import os
 
+# Reduce CUDA allocator fragmentation for long-running invoice workers. This
+# must be set before PyTorch initializes its CUDA allocator.
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
 MODEL_DEFAULTS = {
     "ocr_det": "PaddlePaddle/PP-OCRv5_mobile_det",
     "ocr_rec": "PaddlePaddle/en_PP-OCRv5_mobile_rec",
@@ -19,15 +23,18 @@ MODEL_CACHE_CONFIG = {
 }
 
 QWEN_GENERATION_CONFIG = {
-    "max_new_tokens": int(os.getenv("QWEN_MAX_NEW_TOKENS", "10000")),
+    # Invoice JSON does not need a 10k-token completion. A smaller ceiling
+    # prevents generation KV-cache growth from exhausting a 44 GB GPU.
+    "max_new_tokens": int(os.getenv("QWEN_MAX_NEW_TOKENS", "4096")),
     "temperature": 0.0,
 }
 QWEN_RUNTIME_CONFIG = {
     "device": os.getenv("QWEN_DEVICE", "cuda:0"),
     "compute_dtype": os.getenv("QWEN_COMPUTE_DTYPE", "bfloat16"),
-    # 80,000 input tokens + 10,000 output tokens + 2,048 safety tokens.
-    "max_context_tokens": int(os.getenv("QWEN_MAX_CONTEXT_TOKENS", "92048")),
-    "min_output_tokens": int(os.getenv("QWEN_MIN_OUTPUT_TOKENS", "4096")),
+    # Keep enough room for long invoices while bounding attention/KV-cache
+    # memory on a single 44 GB GPU.
+    "max_context_tokens": int(os.getenv("QWEN_MAX_CONTEXT_TOKENS", "32768")),
+    "min_output_tokens": int(os.getenv("QWEN_MIN_OUTPUT_TOKENS", "1024")),
     "context_safety_margin": 2048,
 }
 OCR_CONFIG = {
@@ -55,7 +62,8 @@ OCR_PIPELINE_CONFIG = {
 
 # Compute dtype is resolved lazily by the loader, so this file never imports Torch.
 QWEN_QUANTIZATION_CONFIG = {
-    "load_in_4bit": False,
+    "load_in_4bit": os.getenv("QWEN_LOAD_IN_4BIT", "false").lower() in {"true", "1", "yes"},
+    "load_in_8bit": os.getenv("QWEN_LOAD_IN_8BIT", "false").lower() in {"true", "1", "yes"},
     "bnb_4bit_quant_type": "nf4",
     "bnb_4bit_use_double_quant": True,
 }
