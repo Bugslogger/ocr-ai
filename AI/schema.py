@@ -1,4 +1,7 @@
 """Invoice extraction contract shared by the prompt and validator."""
+from copy import deepcopy
+
+
 ORDER_FIELDS = (
     "company_name company_address invoice_number invoice_date purchase_order_number "
     "currency payment_terms inco_terms tax_id tracking_number shipper_company "
@@ -80,7 +83,8 @@ ADDITIONAL_FIELDS_SCHEMA = {
         "properties": {
             "label": {"type": "string", "minLength": 1},
             "value": {"type": "string", "minLength": 1},
-            "source_text": {"type": "string", "minLength": 1},
+            "source_text": {"type": ["string", "null"], "minLength": 1,
+                            "description": "Verbatim source excerpt, or null if unavailable."},
             "page_number": {"type": ["integer", "null"], "minimum": 1},
         },
         "required": ["label", "value", "source_text", "page_number"],
@@ -117,6 +121,17 @@ for _group in (_invoice_properties["order_level"]["properties"],
                                  **RECEIVER_NAME_DESCRIPTIONS}.items():
         if _field in _group:
             _group[_field] = {**_group[_field], "description": _description}
+
+
+MODEL_INVOICE_SCHEMA = deepcopy(INVOICE_SCHEMA)
+MODEL_INVOICE_SCHEMA["properties"]["invoices"]["items"]["properties"]["has_origin_evidence"] = {
+    "type": ["boolean", "null"],
+    "description": (
+        "True if any goods-origin or manufacturing declaration is present at invoice or item level, "
+        "including blank, ambiguous or conflicting declarations. False if no such declaration appears "
+        "in the supplied source. Null if the presence of a declaration cannot be established."
+    ),
+}
 
 
 def _fill_missing_fields(value, schema):

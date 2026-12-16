@@ -1,4 +1,4 @@
-"""Country fields survive extraction/API validation without cross-role fallbacks.
+"""Country fields and the export-to-origin fallback survive extraction and API validation.
 
 Model responses are fixtures: these tests exercise the contract and input wiring,
 not the accuracy of live Qwen inference.
@@ -96,12 +96,62 @@ class CountryRoleTests(TestCase):
                                          {"sku_code": "B", "country_of_manufacture": "GERMANY"},
                                          {"sku_code": "C", "country_of_manufacture": "JAPAN"}]}]})
 
-    def test_export_only_and_origin_only_do_not_fill_each_other_or_shipper(self):
+    def test_unconfirmed_origin_absence_does_not_trigger_fallback(self):
         for field, source in (("export_country", "Country of Export: Australia"),
                               ("origin_country", "Country of Origin: Japan")):
             with self.subTest(field=field):
                 self.extract(source, {"invoices": [{"order_level": {field: source.split(": ")[1]},
                                                     "item_level": [{}]}]})
+
+    def test_export_fills_only_invoice_origin_when_no_origin_is_declared(self):
+        order = {"export_country": "AUSTRALIA"}
+        cases = (
+            (False, order, {}, "AUSTRALIA"),
+            (True, order, {}, None),
+            (None, order, {}, None),
+            (False, {**order, "origin_country": "JAPAN"}, {}, "JAPAN"),
+            (False, order, {"country_of_manufacture": "JAPAN"}, None),
+            (False, {"shipper_country": "AUSTRALIA"}, {}, None),
+        )
+        for evidence, order_fields, item, expected in cases:
+            with self.subTest(evidence=evidence, order=order_fields, item=item):
+                result = format_json(
+                    cleaned_text="Invoice country evidence",
+                    generate=Mock(return_value=json.dumps({"invoices": [{
+                        "has_origin_evidence": evidence, "order_level": order_fields, "item_level": [item],
+                    }]})),
+                )
+                invoice = InvoiceExtractionResponse.model_validate(result).invoices[0]
+                self.assertEqual(invoice.order_level["origin_country"], expected)
+                self.assertEqual(invoice.order_level["export_country"], order_fields.get("export_country"))
+                self.assertEqual(invoice.item_level[0]["country_of_manufacture"], item.get("country_of_manufacture"))
+                self.assertNotIn("has_origin_evidence", result["invoices"][0])
+
+    def test_separate_origin_captured_as_an_extra_field_reaches_the_api(self):
+        for values, expected in ((["Japan"], "Japan"), (["Japan", "JP"], "Japan"),
+                                 (["Japan", "Germany"], None), (["See items"], None)):
+            with self.subTest(values=values):
+                fields = [{"label": "Country of Origin:", "value": value,
+                           "source_text": None, "page_number": 1} for value in values]
+                item_origin = "Germany" if expected else None
+                payload = {"invoices": [{
+                    "has_origin_evidence": False,
+                    "order_level": {"shipper_country": "Australia", "export_country": "Australia",
+                                    "additional_fields": fields},
+                    "item_level": [{"country_of_manufacture": item_origin}, {}],
+                }]}
+                result = format_json(
+                    cleaned_text="Country of Export: Australia\n" + "\n".join(
+                        f"Country of Origin: {value}" for value in values),
+                    generate=Mock(return_value=json.dumps(payload)),
+                )
+                invoice = InvoiceExtractionResponse.model_validate(result).invoices[0]
+                self.assertEqual(invoice.order_level["origin_country"], expected)
+                self.assertEqual(invoice.order_level["shipper_country"], "Australia")
+                self.assertEqual(invoice.order_level["export_country"], "Australia")
+                self.assertEqual(invoice.order_level["additional_fields"], fields)
+                self.assertEqual([item["country_of_manufacture"] for item in invoice.item_level],
+                                 [item_origin, None])
 
     def test_conflicting_invoice_declarations_keep_item_evidence_and_null_global(self):
         self.extract("Goods origin declarations conflict: Japan; Germany. Item A Made in Japan.", {

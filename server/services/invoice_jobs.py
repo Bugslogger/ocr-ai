@@ -138,7 +138,7 @@ class InvoiceJobService:
                     worker.start()
                     self._workers.append(worker)
                 # Return the acceptance snapshot before the worker can take the lock.
-                job.queue_position = self._pending.index(job_id) + 1
+                self._set_queued_position(job, len(self._pending))
                 return job
         except Exception:
             shutil.rmtree(folder, ignore_errors=True)
@@ -158,6 +158,12 @@ class InvoiceJobService:
         except PermissionError:
             return True
 
+    @staticmethod
+    def _set_queued_position(job: InvoiceJobResponse, position: int | None) -> None:
+        job.queue_position = position
+        if position is not None:
+            job.stage_description = f"{STAGES['queued'][1]} (position {position})"
+
     def get(self, job_id):
         with self._lock:
             if job_id in self._delivered:
@@ -176,7 +182,8 @@ class InvoiceJobService:
             elif "progress_percent" not in data:
                 job.progress_percent = STAGES.get(job.stage, (0, ""))[0]
             if job.status == JobStatus.QUEUED:
-                job.queue_position = self._pending.index(job_id) + 1 if job_id in self._pending else None
+                position = self._pending.index(job_id) + 1 if job_id in self._pending else None
+                self._set_queued_position(job, position)
             else:
                 job.queue_position = 0 if job.status == JobStatus.PROCESSING else None
             return job
@@ -245,7 +252,7 @@ class InvoiceJobService:
                 with pdf.open("rb") as stream:
                     value = self.processor.process(
                         stream, filename, progress=lambda stage: self._update(job_id, stage=stage),
-                        notes=data.get("notes"), output_path=pdf.parent,
+                        notes=data.get("notes"), output_path=pdf.parent, job_id=job_id,
                     )
                 with timed_stage("validating_api_result"):
                     result = InvoiceExtractionResponse.model_validate(value).model_dump(mode="json")

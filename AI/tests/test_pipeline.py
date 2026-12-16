@@ -562,7 +562,7 @@ class ExternalBoundaryTests(TestCase):
                 self.assertEqual(qwen_generate([], tokenizer, model, max_new_tokens=4,
                                                temperature=temperature), '{"ok":true}')
 
-    def test_qwen_8b_is_quantized_on_one_gpu_and_cached(self):
+    def test_default_qwen_is_quantized_on_one_gpu_and_cached(self):
         import torch
         from AI import model as module
         from AI.config import Qruntime
@@ -579,7 +579,7 @@ class ExternalBoundaryTests(TestCase):
             first = module.download_qwen()
             self.assertIs(first, module.download_qwen())
         options = transformers.AutoModelForCausalLM.from_pretrained.call_args.kwargs
-        self.assertEqual(transformers.AutoModelForCausalLM.from_pretrained.call_args.args[0], "Qwen/Qwen2.5-14B-Instruct-1M")
+        self.assertEqual(transformers.AutoModelForCausalLM.from_pretrained.call_args.args[0], "Qwen/Qwen2.5-7B-Instruct-1M")
         self.assertEqual(options["device_map"], {"": "cuda:0"})
         self.assertEqual(options["attn_implementation"], "sdpa")
         transformers.BitsAndBytesConfig.assert_called_once_with(

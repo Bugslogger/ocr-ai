@@ -296,7 +296,11 @@ class InvoiceJobTests(TestCase):
                 second = response.json()["job_id"]
                 self.assertEqual(self.service.get(second).status, JobStatus.QUEUED)
                 self.assertEqual(self.service.get(second).queue_position, 1)
-                third = self.submit().json()["job_id"]
+                self.assertEqual(response.json()["stage_description"], "Waiting in the invoice queue (position 1)")
+                third_job = self.submit().json()
+                third = third_job["job_id"]
+                self.assertEqual(third_job["queue_position"], 2)
+                self.assertEqual(third_job["stage_description"], "Waiting in the invoice queue (position 2)")
                 self.assertEqual(self.service.get(third).queue_position, 2)
                 self.assertEqual(len(calls), 1)
             finally:
@@ -508,12 +512,17 @@ class InvoiceJobTests(TestCase):
                 second = self.submit().json()["job_id"]
                 third = self.submit().json()["job_id"]
                 with self.client.websocket_connect(f"/ws/invoices/jobs/{third}") as socket:
-                    self.assertEqual(socket.receive_json()["job"]["queue_position"], 2)
+                    waiting = socket.receive_json()["job"]
+                    self.assertEqual(waiting["queue_position"], 2)
+                    self.assertEqual(waiting["stage_description"], "Waiting in the invoice queue (position 2)")
                     release_first.set()
                     self.assertTrue(second_started.wait(2))
-                    self.assertEqual(socket.receive_json()["job"]["queue_position"], 1)
+                    waiting = socket.receive_json()["job"]
+                    self.assertEqual(waiting["queue_position"], 1)
+                    self.assertEqual(waiting["stage_description"], "Waiting in the invoice queue (position 1)")
                     detail = self.client.get(f"/api/v1/invoices/jobs/{third}").json()
                     self.assertEqual(detail["queue_position"], 1)
+                    self.assertEqual(detail["stage_description"], waiting["stage_description"])
             finally:
                 release_first.set()
                 release_second.set()

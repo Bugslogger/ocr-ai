@@ -1,6 +1,6 @@
 """Extraction prompt. Tariff inference belongs to the classification stage."""
 import json
-from .schema import INVOICE_SCHEMA
+from .schema import MODEL_INVOICE_SCHEMA
 
 _EXTRACTION_INSTRUCTIONS = """You are an expert invoice document analysis and data extraction assistant.
 
@@ -21,9 +21,9 @@ Keep this analysis internal; return the extracted data, not a reasoning transcri
 UNFAMILIAR FIELDS:
 Preserve every evidenced field that has no matching standard property in the
 additional_fields array of its own order_level, shipment, or item_level object.
-Each entry contains the original printed label, value as printed (including units,
-currency, punctuation and original language), a verbatim source_text excerpt, and
-the original page_number from layout, or null when no page number is available.
+Each entry contains the original printed label and value as printed (including units,
+currency, punctuation and original language). Include a verbatim source_text excerpt
+and the original page_number from layout. Use null for either when unavailable.
 Keep repeated occurrences as separate entries. For table cells, use their actual
 column header as label and the cell text as source_text. Never invent an English
 label, a missing value, or source evidence. If scope is unclear, preserve the
@@ -65,9 +65,18 @@ value (address, whole invoice, or individual item). These are distinct roles:
   postal address alone is not an export declaration. Return null without departure
   evidence. Never use goods origin as a fallback.
 - order_level.origin_country: the explicitly declared invoice-wide country of
-  origin/manufacture of the GOODS. This is not shipment departure or the sender's
-  address country. Return null if an invoice-wide goods-origin declaration is
-  absent, ambiguous or conflicting. Never use export or shipper country as fallback.
+  origin/manufacture of the GOODS. Include a separate Country of Origin, COO,
+  or equivalent field printed in the invoice header, shipment details, or footer
+  here when it covers the invoice's goods. Keep its value separate from the
+  export country and the sender's address. Return null when that declaration is absent,
+  ambiguous or conflicting. Report export separately. The application uses
+  export_country as the invoice origin only when the invoice has no goods-origin
+  declaration. Preserve unresolved invoice-wide declarations with printed values
+  in order_level.additional_fields, including each conflicting occurrence.
+- has_origin_evidence: set this for each invoice using the supplied source.
+  Return true when any goods-origin declaration appears, including a blank or
+  conflicting declaration or an item-level origin column. Return false when no
+  such declaration appears. Return null if you cannot determine whether one appears.
 - item_level.country_of_manufacture: resolve independently for each item. First use
   that item's explicit origin/manufacturing evidence (a labeled origin column,
   Made in statement or equivalent). Otherwise use an unambiguous goods-origin
@@ -87,8 +96,8 @@ COMMON DOCUMENT CASES:
 - Separate export, goods-origin and destination declarations: bind each value to its
   own complete label, independently of field order or how often a country appears.
   Equal country values are allowed only when the evidence supports each role.
-- Missing export never falls back to origin, and missing origin never falls back
-  to export. Unknown values remain null; do not fill one country from another role.
+- Missing export stays null. Report goods-origin evidence separately so the
+  application can apply the export fallback after collecting all invoice pages.
 
 COUNTRY COLUMN RECONSTRUCTION:
 When labels wrap across lines, reconstruct the complete label within its own column
@@ -109,7 +118,7 @@ Do not skip, summarize, or truncate the list of items. It is strictly forbidden 
 IMPORTANT:
 You must distinguish between:
 1. SKU / Part Number
-2. HS Code (a 4-digit heading or 6-digit subheading is acceptable; preserve the complete printed code during extraction as evidence)
+2. HS Code (a 4-digit heading or 8-digit subheading is acceptable; preserve the complete printed code during extraction as evidence)
 3. HTSUS Code
 4. Product description
 
@@ -210,7 +219,7 @@ JSON Schema:
 
 def extraction_prompt(schema=None):
     """Render instructions against the exact schema used for this request."""
-    schema = INVOICE_SCHEMA if schema is None else schema
+    schema = MODEL_INVOICE_SCHEMA if schema is None else schema
     schema = {**schema, "properties": {key: value for key, value in schema["properties"].items()
                                       if key not in ("metadata_only_fragments", "extraction_warnings")}}
     return _EXTRACTION_INSTRUCTIONS + json.dumps(schema)

@@ -273,41 +273,29 @@ def apply_receiver_name_policy(invoice_data):
     return invoice_data
 
 
-_EXPLICIT_COUNTRY_LABEL = re.compile(
-    r"^\s*(?P<label>country\s+of\s+(?P<role>origin|export)|coo|coe)\s*"
-    r"(?:[:\-]\s*|\s+)(?P<value>[^|;\r\n]+?)\s*$",
-    re.IGNORECASE,
-)
+def apply_export_origin_fallback(invoice_data):
+    """Recover declared invoice origins before considering the export fallback."""
+    from .tariff import iso2_from_country
 
-
-def apply_explicit_country_evidence(invoice_data, source_text):
-    """Use unambiguous labelled country lines as extraction evidence.
-
-    This is deliberately limited to one-line labelled declarations. It repairs
-    model omissions or role swaps for common invoice labels without guessing
-    from seller addresses, phone codes, or unrelated country mentions.
-    """
-    if not isinstance(source_text, str):
-        return invoice_data
-    evidence = {}
-    for line in source_text.splitlines():
-        match = _EXPLICIT_COUNTRY_LABEL.match(line)
-        if not match:
-            continue
-        role = match.group("role")
-        if role is None:
-            role = "origin" if match.group("label").lower() == "coo" else "export"
-        role = role.lower()
-        value = match.group("value").strip(" \t:,-")
-        if value:
-            evidence.setdefault(f"{role}_country", value)
-    if not evidence:
-        return invoice_data
-    invoices = invoice_data.get("invoices", [])
-    if len(invoices) == 1:
-        order = invoices[0].setdefault("order_level", {})
-        for field, value in evidence.items():
-            order[field] = value
+    origin_labels = {"country of origin", "country of manufacture", "goods origin", "coo"}
+    for invoice in invoice_data["invoices"]:
+        has_origin_evidence = invoice.pop("has_origin_evidence", None)
+        order = invoice["order_level"]
+        declared_values = [field["value"] for field in order.get("additional_fields", [])
+                           if " ".join(field["label"].casefold().split()).rstrip(":： ") in origin_labels]
+        if declared_values:
+            has_origin_evidence = True
+            if not (order.get("origin_country") or "").strip():
+                countries = {iso2_from_country(value) for value in declared_values}
+                if len(countries) == 1 and None not in countries:
+                    order["origin_country"] = declared_values[0]
+        export_country = order.get("export_country") or ""
+        if (has_origin_evidence is False
+                and not (order.get("origin_country") or "").strip()
+                and export_country.strip()
+                and not any((item.get("country_of_manufacture") or "").strip()
+                            for item in invoice["item_level"])):
+            order["origin_country"] = export_country
     return invoice_data
 
 
@@ -330,7 +318,7 @@ def _format_json_single(*, cleaned_text, layout_text, system_prompt, generate,
                         output_path=None, chunk_context=None):
     from .model_config import Qconfig, EXTRACTION_CONFIG
     from .prompt import EXTRACT_SYSTEM_PROMPT, LAYOUT_INPUT_PROMPT, extraction_prompt
-    from .schema import validate_invoice
+    from .schema import MODEL_INVOICE_SCHEMA, validate_invoice_schema
     from .layout_input import compact_layout_text
 
     if not cleaned_text.strip():
@@ -369,8 +357,9 @@ def _format_json_single(*, cleaned_text, layout_text, system_prompt, generate,
                     from .extraction_chunks import validate_chunk
                     parsed = validate_chunk(value)
                 else:
-                    parsed = apply_receiver_name_policy(validate_invoice(value))
-                    parsed = apply_explicit_country_evidence(parsed, cleaned_text)
+                    parsed = apply_receiver_name_policy(
+                        apply_export_origin_fallback(validate_invoice_schema(value, MODEL_INVOICE_SCHEMA))
+                    )
         except ValueError as error:
             if isinstance(error, json.JSONDecodeError):
                 kind = "invalid JSON"
@@ -402,8 +391,8 @@ def _format_json_single(*, cleaned_text, layout_text, system_prompt, generate,
                     "with every line item from this request and only schema-permitted fields "
                     "at their specified object levels. Do not move item weights to invoice totals "
                     "or rename weight to gross_value. Preserve unfamiliar source fields in "
-                    "additional_fields at their original scope, with printed label, value, "
-                    "source_text and page_number (null if unavailable). "
+                    "additional_fields at their original scope, with a non-empty printed label and value. "
+                    "Use null for source_text or page_number if unavailable. "
                     "Do not infer or invent values to repair the response. "
                     "Use null for unknown values, double-quoted strings, and literal numbers "
                     "without currency symbols, thousands separators, or arithmetic expressions. "

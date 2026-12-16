@@ -14,7 +14,7 @@ from AI.model import download_qwen, pipeline_lock
 from AI.performance import timed_pipeline, timed_lock
 from AI.utils import extract_doc, format_json, make_generator, save_json
 
-from .db import connect, initialize_schema
+from .db import connect, initialize_schema, log_database_errors
 from .repository import lookup_skus, store_extraction
 
 logger = logging.getLogger(__name__)
@@ -90,7 +90,7 @@ def extract_lookup_classify_store(
     source_filename: str | None = None, models: dict[str, Any] | None = None,
     generate: Callable | None = None, connection=None, progress: Callable[[str], None] | None = None,
     catalog_path: str | Path | None = None, national_path: str | Path | None = None,
-    backend: str = "catalog", notes: str | None = None,
+    backend: str = "catalog", notes: str | None = None, job_id: str | None = None,
 ) -> dict[str, Any]:
     """Extract, reuse SKU matches, classify misses, and store the final result."""
     pdf = Path(pdf_path).expanduser().resolve()
@@ -113,7 +113,10 @@ def extract_lookup_classify_store(
             for item in invoice["item_level"]
         ]
         report("checking_skus")
-        cached = lookup_skus(db, {item.get("sku_code") for item in items})
+        # End the read transaction before classification so the later writes
+        # can commit in their own top-level transactions.
+        with log_database_errors("look up SKUs"), db.transaction():
+            cached = lookup_skus(db, {item.get("sku_code") for item in items})
         cached_keys = set(cached)
         logger.info("Database SKU check: total_items=%d matched_skus=%d", len(items), len(cached))
         def is_cached(item: dict[str, Any]) -> bool:
@@ -150,40 +153,34 @@ def extract_lookup_classify_store(
                 "and new-item insertion"
             )
             save_json(destination / "final_classification.json", extracted)
-            report("completed")
-            return {
-                "document_id": None,
-                "invoice_count": len(extracted["invoices"]),
-                "item_count": len(items),
-                "database_match_count": len(cached),
-                "extraction": extracted,
-            }
+            result = extracted
+        else:
+            from AI.main import classify_parsed
 
-        from AI.main import classify_parsed
-        new_item_count = sum(
-            1 for item in items
-            if not is_cached(item)
-        )
-        logger.info("New SKUs requiring AI HS/HTS classification: items=%d", new_item_count)
-        report("classifying_new_items")
-        result = classify_parsed(
-            extracted, destination, catalog_path=catalog_path, national_path=national_path,
-            backend=backend, generate=generator, progress=report, notes=notes,
-            item_filter=lambda i, j, item, invoice: not is_cached(item),
-        )
-        # Persist only newly classified items. Known SKUs were retrieved from
-        # PostgreSQL and must not create duplicate historical rows.
-        to_store = deepcopy(result)
-        stored_item_count = 0
-        for invoice in to_store["invoices"]:
-            invoice["item_level"] = [item for item in invoice["item_level"] if not is_cached(item)]
-            stored_item_count += len(invoice["item_level"])
-        report("storing_items")
-        logger.info("Persisting newly classified items: items=%d", stored_item_count)
-        document_id = store_extraction(
-            db, to_store, source_filename=source_filename or pdf.name, source_path=str(pdf),
-        )
-        logger.info("Database-aware invoice pipeline stored result: document_id=%s", document_id)
+            new_item_count = sum(1 for item in items if not is_cached(item))
+            logger.info("New SKUs requiring AI HS/HTS classification: items=%d", new_item_count)
+            report("classifying_new_items")
+            result = classify_parsed(
+                extracted, destination, catalog_path=catalog_path, national_path=national_path,
+                backend=backend, generate=generator, progress=report, notes=notes,
+                item_filter=lambda i, j, item, invoice: not is_cached(item),
+            )
+
+        document_id = None
+        if not all_items_known or job_id is not None:
+            # Keep the full job response in invoice_documents and index only new items.
+            to_store = deepcopy(result)
+            stored_item_count = 0
+            for invoice in to_store["invoices"]:
+                invoice["item_level"] = [item for item in invoice["item_level"] if not is_cached(item)]
+                stored_item_count += len(invoice["item_level"])
+            report("storing_items")
+            logger.info("Persisting newly classified items: items=%d", stored_item_count)
+            document_id = store_extraction(
+                db, to_store, source_filename=source_filename or pdf.name, source_path=str(pdf),
+                job_id=job_id, document_extraction=result if job_id is not None else None,
+            )
+            logger.info("Database-aware invoice pipeline stored result: document_id=%s", document_id)
         report("completed")
         return {
             "document_id": document_id,

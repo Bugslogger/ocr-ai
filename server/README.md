@@ -20,8 +20,9 @@ the JSON response. Database connection settings are documented in
 The response remains the normal invoice JSON. Items reused from PostgreSQL
 include a `database_match` object containing `source: "postgresql"` and the
 matched stored item ID. New items are classified and stored before the response
-is returned. If every SKU in the invoice matches PostgreSQL, classification and
-new database insertion are skipped and the cached result is returned directly.
+is returned. If every SKU matches PostgreSQL, the pipeline skips classification
+and reuses the saved items. For every completed background job, PostgreSQL
+stores the full result with its job ID, including any reused items.
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/invoices/extract \
@@ -29,7 +30,14 @@ curl -X POST http://localhost:8000/api/v1/invoices/extract \
   -F 'notes=Please verify the country of origin'
 # Use the returned job_id:
 curl http://localhost:8000/api/v1/invoices/jobs/JOB_ID
+# Retrieve the invoice JSON saved in PostgreSQL:
+curl http://localhost:8000/api/v1/invoices/jobs/JOB_ID/result
 ```
+
+The saved result remains available after temporary job files are removed or the
+API restarts. The result endpoint returns `404` until a result is saved. It
+requires PostgreSQL to be enabled and applies to background jobs saved after
+the feature is deployed.
 
 For live progress, connect to `/ws/invoices/jobs/JOB_ID`. On completion, the job snapshot contains the extracted JSON in `result`. This change avoids holding an HTTP request open for inference; it does not speed up OCR or model execution, and upload/validation still take time. The existing `POST /api/v1/invoices/jobs` remains available with the same background behavior.
 
@@ -44,13 +52,16 @@ ws://localhost:8000/ws/invoices/jobs/<job_id>?interval=1
 
 Use `wss://<your-host>/ws/invoices/jobs/<job_id>` for HTTPS deployments. This socket monitors the same full extraction job created by the upload API. Fetch its details at any time with `GET /api/v1/invoices/jobs/<job_id>`; REST and socket snapshots expose the same job fields.
 
+Pass the upload form's status element to `extractInvoice`, for example `extractInvoice(file, document.getElementById("invoice-status"))` with a `<p id="invoice-status" role="status"></p>` in the form.
+
 ```javascript
-async function extractInvoice(file) {
+async function extractInvoice(file, statusElement) {
   const body = new FormData();
   body.append("file", file);
   const response = await fetch("/api/v1/invoices/jobs", { method: "POST", body });
   if (!response.ok) throw new Error(await response.text());
   const accepted = await response.json();
+  statusElement.textContent = accepted.stage_description;
   console.log("Job ID:", accepted.job_id);
   // Save this ID in application state so the user can reconnect later.
   const url = new URL(`/ws/invoices/jobs/${accepted.job_id}`, location.href);
@@ -63,6 +74,7 @@ async function extractInvoice(file) {
       return;
     }
     const job = message.job;
+    statusElement.textContent = job.stage_description;
     console.log({
       jobId: job.job_id,
       status: job.status,
@@ -87,7 +99,7 @@ Example event while waiting:
     "job_id": "0123456789abcdef0123456789abcdef",
     "status": "queued",
     "stage": "queued",
-    "stage_description": "Waiting in the invoice queue",
+    "stage_description": "Waiting in the invoice queue (position 2)",
     "progress_percent": 0,
     "progress_is_estimate": true,
     "queue_position": 2,
@@ -163,7 +175,7 @@ From another directory, supply the checkout path to Uvicorn:
 uvicorn --app-dir /workspace server.app:app --host 0.0.0.0 --port 8000
 ```
 
-Interactive API documentation is available at `http://localhost:8000/docs`. Importing the app does not load models or connect to the database. Qwen2.5-14B-Instruct-1M loads on the first full invoice request; PaddleOCR loads only for pages without usable embedded PDF text. Loaded models remain cached in that process. The default uses Qwen and mobile PaddleOCR on the first visible GPU. See [performance and memory settings](../AI/README.md#performance-and-memory-settings) for routing rules, device configuration, token limits, and stage timings. Use one worker per GPU unless memory is provisioned for multiple model copies.
+Interactive API documentation is available at `http://localhost:8000/docs`. Importing the app does not load models or connect to the database. Qwen2.5-7B-Instruct-1M loads on the first full invoice request; PaddleOCR loads only for pages without usable embedded PDF text. Loaded models remain cached in that process. The default uses Qwen and mobile PaddleOCR on the first visible GPU. See [performance and memory settings](../AI/README.md#performance-and-memory-settings) for routing rules, device configuration, token limits, and stage timings. Use one worker per GPU unless memory is provisioned for multiple model copies.
 
 Install dependencies with the same Python interpreter used to launch Uvicorn. For the existing `/workspace/server/venv` environment on the A100 host, use:
 
@@ -213,7 +225,7 @@ generation budgets. Database settings remain in `AI/config.py`. See the
 For example, set environment overrides before starting the server:
 
 ```bash
-export QWEN_MODEL_ID="Qwen/Qwen2.5-14B-Instruct-1M"
+export QWEN_MODEL_ID="Qwen/Qwen2.5-7B-Instruct-1M"
 export QWEN_DEVICE="cuda:0"
 export OCR_DEVICE="gpu:0"
 bash scripts/run_server.sh --host 0.0.0.0 --port 8000
@@ -244,9 +256,9 @@ No request body or PDF is required. The request waits until all three downloads 
       "location": "/workspace/.cache/huggingface/hub/models--PaddlePaddle--en_PP-OCRv5_mobile_rec/snapshots/rec-commit-hash"
     },
     {
-      "model_id": "Qwen/Qwen2.5-14B-Instruct-1M",
+      "model_id": "Qwen/Qwen2.5-7B-Instruct-1M",
       "revision": "qwen-commit-hash",
-      "location": "/workspace/.cache/huggingface/hub/models--Qwen--Qwen2.5-14B-Instruct-1M/snapshots/qwen-commit-hash"
+      "location": "/workspace/.cache/huggingface/hub/models--Qwen--Qwen2.5-7B-Instruct-1M/snapshots/qwen-commit-hash"
     }
   ]
 }
@@ -318,7 +330,7 @@ curl -X POST http://localhost:8000/api/v1/invoices/jobs \
   -F "file=@invoice.pdf;type=application/pdf"
 ```
 
-The response includes `job_id`, `status: "queued"`, `stage`, filename, timestamps, and null `result`/`error` fields. The `Location` response header gives the polling URL, and `Retry-After: 2` suggests waiting two seconds between checks.
+The response includes `job_id`, `status: "queued"`, `queue_position`, and `stage_description`. Display `stage_description` on upload acceptance and refresh it from later job snapshots. Position 1 is next to start when a worker is free. The `Location` response header gives the polling URL, and `Retry-After: 2` suggests waiting two seconds between checks.
 
 Poll **`GET /api/v1/invoices/jobs/{job_id}`**:
 
@@ -358,7 +370,7 @@ with httpx.Client(timeout=60) as client:
             break
         if job["status"] == "failed":
             raise RuntimeError(job["error"])
-        print(job["status"], job["stage"])
+        print(job["stage_description"])
         time.sleep(2)
 ```
 
@@ -370,7 +382,7 @@ Each extraction worker lazily loads and reuses its own Qwen and PaddleOCR model 
 
 Job metadata and final results are saved atomically under `INVOICE_JOB_DIR`, which defaults to `/workspace/output/invoice_jobs`. The uploaded PDF is deleted when processing finishes. Queued jobs save `extracted_text.txt` directly under `INVOICE_JOB_DIR/<job_id>/` after text extraction. This UTF-8 file contains only extracted text and remains available even if a later processing stage fails. After a successful final result is sent by HTTP polling, WebSocket, or Socket.IO, other artifacts and job metadata are deleted; `extracted_text.txt` is retained until manually removed. The initial `202` and progress messages do not trigger deletion. Failed jobs and successful results that have not been sent remain on disk. Cleanup never removes another job's directory.
 
-Delivered results remain in process memory for polling and reconnects until the API restarts; they no longer survive a restart. Clients should save the final JSON they receive. Synchronous extraction and direct upload WebSockets already remove their temporary PDFs and pipeline artifacts when processing exits.
+Delivered job snapshots remain in process memory for polling and reconnects until the API restarts. When PostgreSQL is enabled, use `GET /api/v1/invoices/jobs/{job_id}/result` to retrieve the saved JSON after a restart. Synchronous extraction and direct upload WebSockets remove their temporary PDFs and pipeline artifacts when processing exits.
 
 Run one API worker per GPU. Use the normal server command without `--reload` while processing invoices: a restart or automatic reload interrupts active/queued jobs. Interrupted jobs are marked failed when polled after their owner exits; they are not automatically resumed and must be submitted again. Successful results remain on disk until delivery. These full-pipeline jobs are separate from the older OCR-only `/api/v1/jobs` endpoints.
 

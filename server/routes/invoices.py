@@ -1,6 +1,8 @@
 """Queued invoice extraction with opt-in synchronous responses."""
 from typing import Annotated
 import logging
+import os
+import re
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, Response, UploadFile
 
@@ -51,6 +53,29 @@ def get_invoice_job(job_id: str, response: Response, background_tasks: Backgroun
         return job
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Invoice job not found") from exc
+
+
+@router.get("/jobs/{job_id}/result", response_model=InvoiceExtractionResponse,
+            summary="Get the invoice JSON saved in PostgreSQL for a completed job")
+def get_saved_invoice_result(job_id: str, response: Response) -> InvoiceExtractionResponse:
+    headers = {"Cache-Control": "no-store"}
+    db_enabled = os.getenv("INVOICE_DB_ENABLED", "true").lower() in {"true", "1", "yes"}
+    if not db_enabled or not re.fullmatch(r"[0-9a-f]{32}", job_id):
+        raise HTTPException(status_code=404, detail="Saved invoice result not found", headers=headers)
+
+    from storage.db import connect
+    from storage.repository import lookup_job_extraction
+
+    try:
+        with connect() as connection:
+            result = lookup_job_extraction(connection, job_id)
+        if result is not None:
+            response.headers.update(headers)
+            return InvoiceExtractionResponse.model_validate(result)
+    except Exception as exc:
+        logger.error("Could not retrieve saved invoice result for job %s: %s", job_id, type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Could not retrieve saved invoice result", headers=headers) from exc
+    raise HTTPException(status_code=404, detail="Saved invoice result not found", headers=headers)
 
 
 @router.post(

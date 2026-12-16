@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import patch
 
 from storage.repository import store_extraction
 
@@ -38,6 +39,24 @@ class FakeConnection:
 
 
 class RepositoryTests(unittest.TestCase):
+    def test_insert_error_logs_operation_and_sqlstate_without_invoice_values(self):
+        from psycopg.errors import NotNullViolation
+
+        connection = FakeConnection()
+        error = NotNullViolation("private invoice value")
+        with (
+            patch.object(connection, "execute", side_effect=error),
+            self.assertLogs("storage.db", level="ERROR") as logs,
+            self.assertRaises(NotNullViolation) as raised,
+        ):
+            store_extraction(connection, {"invoices": []})
+
+        self.assertIs(raised.exception, error)
+        self.assertEqual(logs.output, [
+            "ERROR:storage.db:PostgreSQL operation failed: "
+            "operation=insert invoice and items error_type=NotNullViolation sqlstate=23502"
+        ])
+
     def test_items_are_stored_by_position_and_full_json_is_preserved(self):
         extraction = {
             "invoices": [{
