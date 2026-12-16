@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory, mkdtemp
 import json
 import logging
 import re
+import re
 from threading import RLock
 from .performance import timed_stage, timed_pipeline, timed_lock
 from .model_config import GENERATION_DEFAULTS, QWEN_CHAT_TEMPLATE_CONFIG
@@ -272,6 +273,44 @@ def apply_receiver_name_policy(invoice_data):
     return invoice_data
 
 
+_EXPLICIT_COUNTRY_LABEL = re.compile(
+    r"^\s*(?P<label>country\s+of\s+(?P<role>origin|export)|coo|coe)\s*"
+    r"(?:[:\-]\s*|\s+)(?P<value>[^|;\r\n]+?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def apply_explicit_country_evidence(invoice_data, source_text):
+    """Use unambiguous labelled country lines as extraction evidence.
+
+    This is deliberately limited to one-line labelled declarations. It repairs
+    model omissions or role swaps for common invoice labels without guessing
+    from seller addresses, phone codes, or unrelated country mentions.
+    """
+    if not isinstance(source_text, str):
+        return invoice_data
+    evidence = {}
+    for line in source_text.splitlines():
+        match = _EXPLICIT_COUNTRY_LABEL.match(line)
+        if not match:
+            continue
+        role = match.group("role")
+        if role is None:
+            role = "origin" if match.group("label").lower() == "coo" else "export"
+        role = role.lower()
+        value = match.group("value").strip(" \t:,-")
+        if value:
+            evidence.setdefault(f"{role}_country", value)
+    if not evidence:
+        return invoice_data
+    invoices = invoice_data.get("invoices", [])
+    if len(invoices) == 1:
+        order = invoices[0].setdefault("order_level", {})
+        for field, value in evidence.items():
+            order[field] = value
+    return invoice_data
+
+
 @timed_pipeline("extracting_json")
 def format_json(Qtokenizer=None, Qmodel=None, system_prompt=None, *, cleaned_text,
                 output_path=None, generate=None, layout_text=None):
@@ -331,6 +370,7 @@ def _format_json_single(*, cleaned_text, layout_text, system_prompt, generate,
                     parsed = validate_chunk(value)
                 else:
                     parsed = apply_receiver_name_policy(validate_invoice(value))
+                    parsed = apply_explicit_country_evidence(parsed, cleaned_text)
         except ValueError as error:
             if isinstance(error, json.JSONDecodeError):
                 kind = "invalid JSON"

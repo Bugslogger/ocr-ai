@@ -124,7 +124,8 @@ def _merge(invoices, fragment):
 
 def extract_in_chunks(cleaned_text, layout_text, generate, system_prompt=None, output_path=None):
     from .utils import (_format_json_single, ContextBudgetError, OutputTokenLimitError,
-                        InvalidInvoiceResponseError, apply_receiver_name_policy, save_json)
+                        InvalidInvoiceResponseError, apply_explicit_country_evidence,
+                        apply_receiver_name_policy, save_json)
 
     try:
         layout = json.loads(layout_text)
@@ -214,4 +215,5 @@ def extract_in_chunks(cleaned_text, layout_text, generate, system_prompt=None, o
             seen.add(identity)
     if warnings:
         result["extraction_warnings"] = warnings
-    return apply_receiver_name_policy(validate_invoice(result))
+    result = apply_receiver_name_policy(validate_invoice(result))
+    return apply_explicit_country_evidence(result, cleaned_text)

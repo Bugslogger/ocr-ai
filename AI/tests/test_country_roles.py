@@ -14,12 +14,24 @@ import pymupdf
 
 from AI.model_config import EXTRACTION_CONFIG
 from AI.utils import extract_doc, format_json, update_invoice
-from AI.utils import apply_receiver_name_policy
+from AI.utils import apply_receiver_name_policy, apply_explicit_country_evidence
 from server.schemas import InvoiceExtractionResponse
 from AI.tests.test_layout_compaction import expand_layout
 
 
 class CountryRoleTests(TestCase):
+    def test_explicit_country_labels_repair_missing_or_swapped_roles(self):
+        payload = {"invoices": [{"order_level": {"origin_country": None,
+                                                    "export_country": "Japan"},
+                                  "item_level": [{}]}]}
+        result = apply_explicit_country_evidence(
+            payload,
+            "Country of Origin: China\nCountry of Export: Australia",
+        )
+        order = result["invoices"][0]["order_level"]
+        self.assertEqual(order["origin_country"], "China")
+        self.assertEqual(order["export_country"], "Australia")
+
     def test_person_name_duplicated_as_company_only_clears_company(self):
         for company in ("Andrew Riggiannis", " ANDREW   Riggiannis ", "Riggiannis Andrew"):
             with self.subTest(company=company):
