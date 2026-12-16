@@ -83,7 +83,8 @@ ADDITIONAL_FIELDS_SCHEMA = {
         "properties": {
             "label": {"type": "string", "minLength": 1},
             "value": {"type": "string", "minLength": 1},
-            "source_text": {"type": "string", "minLength": 1},
+            "source_text": {"type": ["string", "null"], "minLength": 1,
+                            "description": "Verbatim source excerpt, or null if unavailable."},
             "page_number": {"type": ["integer", "null"], "minimum": 1},
         },
         "required": ["label", "value", "source_text", "page_number"],

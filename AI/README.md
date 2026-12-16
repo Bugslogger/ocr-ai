@@ -410,7 +410,7 @@ Extraction has three groups per invoice: `order_level`, `item_level`, and `shipm
 
 `order_level` includes company and invoice details; separate shipper and receiver contact/address fields (including email, phone, state, and both address lines); gross/net weights; package count; total quantity, amount, item value, and shipping/handling; dimensions in cm; origin/destination phone codes; and goods origin, shipment export, and destination countries. All 43 data fields are optional during extraction; omitted fields are returned as null in the normalized output. Weights, quantities, and amounts are numbers; `package_count` is an integer. Phone numbers/calling codes, postal codes, and `dimensions_cm` remain strings. An invoice-wide origin declaration is separate from item-specific manufacturing origins and the shipment export country.
 
-Country roles are extracted independently from evidence in each invoice, including equivalent labels in other languages. Missing values remain null; no origin/export fallback is applied.
+Country roles are extracted independently from evidence in each invoice, including equivalent labels in other languages. When the model confirms the absence of goods-origin evidence, an explicitly extracted export country can fill the invoice origin.
 
 | Field | Evidence and scope |
 | --- | --- |
@@ -418,14 +418,14 @@ Country roles are extracted independently from evidence in each invoice, includi
 | `receiver_country` | Receiver address country, which can differ from the actual delivery country. |
 | `destination_country` | Actual delivery/Ship To country; do not substitute a different billing country. |
 | `export_country` | Explicit export/dispatch declaration or identified shipment departure/Ship From country. A seller/shipper postal address alone is insufficient. |
-| `origin_country` | Explicit invoice-wide goods origin/manufacture declaration. Null if absent, ambiguous or conflicting. Item-only origins are not promoted, even when they all agree. |
+| `origin_country` | Explicit invoice-wide goods origin/manufacture declaration. Ambiguous or conflicting declarations leave this null. An export fallback applies only under the conditions above. Item-only origins are not promoted, even when they all agree. |
 | Item `country_of_manufacture` | Item-specific origin first; otherwise an unambiguous goods-origin declaration explicitly covering that item or all goods; otherwise null. |
 
 When both `destination_country` and `receiver_country` are missing, null or blank, `apply_receiver_name_policy()` sets `receiver_company`, `receiver_firstname` and `receiver_lastname` to null before extraction is saved and returned. An available country in either field permits evidenced receiver names. Phone numbers and email remain unchanged; their presence never supplies a missing country. This rule is applied independently to each invoice.
 
 For address-only invoices, shipper and destination can be populated while origin, export and manufacturing countries remain null. Item exceptions to an invoice-wide origin affect only those items; they do not erase other items' default or the invoice declaration. The prompt instructs Qwen to reconstruct wrapped country headers within their own spatial columns before binding values, independently of flattened text order or country frequency. Origin tariff retrieval continues to use each item's manufacturing country.
 
-Shipper country is preserved independently of goods origin; no postprocessing clears it merely because the two differ. Country evidence rules remain extraction instructions and schema field descriptions, not a deterministic label parser or a country inference fallback. Regression tests use model response fixtures to verify geometry delivery, null preservation, item scope, multi-invoice separation and API serialization. They do not prove that live Qwen follows the instructions on every invoice; rerun a known invoice and compare its countries with the source.
+Shipper country is preserved independently of goods origin. If the model captures an invoice-wide origin under `order_level.additional_fields`, the pipeline can recover it when the recognized declarations identify one country. The printed entries remain available in the extra fields. Regression tests use model response fixtures to verify geometry delivery, null preservation, item scope, multi-invoice separation and API serialization.
 
 Classification adds:
 

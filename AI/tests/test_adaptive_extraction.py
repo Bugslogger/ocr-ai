@@ -55,16 +55,29 @@ class AdaptiveExtractionTests(TestCase):
                           additional_fields=[field("Note", "Keep dry", 2)])
         for page, value in enumerate((first, second), 1):
             value["invoices"][0]["shipment"]["additional_fields"] = [field("Seal", "001", page)]
+        second["invoices"][0]["shipment"]["additional_fields"][0]["source_text"] = None
         generate = Mock(side_effect=[ContextBudgetError("split"), json.dumps(first), json.dumps(second)])
         result = format_json(cleaned_text=plain, layout_text=layout, generate=generate)
         inv = result["invoices"][0]
         self.assertEqual([f["page_number"] for f in inv["order_level"]["additional_fields"]], [1, 2])
         self.assertEqual([f["page_number"] for f in inv["shipment"]["additional_fields"]], [1, 2])
+        self.assertEqual([f["source_text"] for f in inv["shipment"]["additional_fields"]], ["001", None])
         self.assertEqual([i["additional_fields"][0]["value"] for i in inv["item_level"]], ["2 kg", "3 kg"])
+
+    def test_missing_source_excerpt_preserves_shipment_fields_without_retry(self):
+        fields = [field("Container", "ABCU1234567"),
+                  {**field("Seal", "001"), "source_text": None}]
+        payload = {"invoices": [{"shipment": {"additional_fields": fields}, "item_level": [{}]}]}
+        generate = Mock(return_value=json.dumps(payload))
+
+        result = format_json(cleaned_text="Container ABCU1234567\nSeal 001", generate=generate)
+
+        self.assertEqual(result["invoices"][0]["shipment"]["additional_fields"], fields)
+        generate.assert_called_once()
 
     def test_extension_evidence_and_types_are_validated(self):
         good = field("Lot", "001", None)
-        for change in ({"label": ""}, {"source_text": ""}, {"value": 23},
+        for change in ({"label": ""}, {"source_text": ""}, {"source_text": 23}, {"value": 23},
                        {"page_number": 0}, {"invented": "unsupported"}):
             with self.subTest(change=change):
                 payload = {"invoices": [{"item_level": [{"additional_fields": [{**good, **change}]}]}]}

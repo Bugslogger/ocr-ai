@@ -213,7 +213,7 @@ job
 ├── job_id, filename, created_at, updated_at
 ├── status                         queued | processing | succeeded | failed
 ├── stage                          machine-readable current step
-├── stage_description              human-readable processing activity
+├── stage_description              display text including the position while queued
 ├── progress_percent               estimated stage progress, 0–100
 ├── progress_is_estimate            true
 ├── queue_position                 1 = next waiting; 0 = worker has taken job

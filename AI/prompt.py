@@ -21,9 +21,9 @@ Keep this analysis internal; return the extracted data, not a reasoning transcri
 UNFAMILIAR FIELDS:
 Preserve every evidenced field that has no matching standard property in the
 additional_fields array of its own order_level, shipment, or item_level object.
-Each entry contains the original printed label, value as printed (including units,
-currency, punctuation and original language), a verbatim source_text excerpt, and
-the original page_number from layout, or null when no page number is available.
+Each entry contains the original printed label and value as printed (including units,
+currency, punctuation and original language). Include a verbatim source_text excerpt
+and the original page_number from layout. Use null for either when unavailable.
 Keep repeated occurrences as separate entries. For table cells, use their actual
 column header as label and the cell text as source_text. Never invent an English
 label, a missing value, or source evidence. If scope is unclear, preserve the
@@ -65,10 +65,14 @@ value (address, whole invoice, or individual item). These are distinct roles:
   postal address alone is not an export declaration. Return null without departure
   evidence. Never use goods origin as a fallback.
 - order_level.origin_country: the explicitly declared invoice-wide country of
-  origin/manufacture of the GOODS. Return null when that declaration is absent,
+  origin/manufacture of the GOODS. Include a separate Country of Origin, COO,
+  or equivalent field printed in the invoice header, shipment details, or footer
+  here when it covers the invoice's goods. Keep its value separate from the
+  export country and the sender's address. Return null when that declaration is absent,
   ambiguous or conflicting. Report export separately. The application uses
   export_country as the invoice origin only when the invoice has no goods-origin
-  declaration.
+  declaration. Preserve unresolved invoice-wide declarations with printed values
+  in order_level.additional_fields, including each conflicting occurrence.
 - has_origin_evidence: set this for each invoice using the supplied source.
   Return true when any goods-origin declaration appears, including a blank or
   conflicting declaration or an item-level origin column. Return false when no

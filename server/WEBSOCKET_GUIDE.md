@@ -72,7 +72,7 @@ Example event while waiting:
     "job_id": "0123456789abcdef0123456789abcdef",
     "status": "queued",
     "stage": "queued",
-    "stage_description": "Waiting in the invoice queue",
+    "stage_description": "Waiting in the invoice queue (position 2)",
     "progress_percent": 0,
     "progress_is_estimate": true,
     "queue_position": 2,

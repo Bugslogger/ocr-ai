@@ -45,13 +45,16 @@ class ChunkExtractionTests(TestCase):
             if len(spatial(messages)["pages"]) > 1:
                 raise ContextBudgetError("split")
 
-        for later_evidence, later_origin, expected in (
-            (False, None, "AUSTRALIA"), (True, "JAPAN", "JAPAN"), (True, None, None),
+        for later_evidence, later_order, expected in (
+            (False, {}, "AUSTRALIA"), (True, {"origin_country": "JAPAN"}, "JAPAN"), (True, {}, None),
+            (False, {"additional_fields": [{"label": "Country of Origin", "value": "JAPAN",
+                                           "source_text": "Country of Origin: JAPAN", "page_number": 2}]},
+             "JAPAN"),
         ):
-            with self.subTest(later_evidence=later_evidence, later_origin=later_origin):
+            with self.subTest(later_evidence=later_evidence, later_order=later_order):
                 first = fragment(export_country="AUSTRALIA")
                 first["invoices"][0]["has_origin_evidence"] = False
-                second = fragment(continuation=True, origin_country=later_origin)
+                second = fragment(continuation=True, **later_order)
                 second["invoices"][0]["has_origin_evidence"] = later_evidence
                 generate = Mock(side_effect=[json.dumps(first), json.dumps(second)])
                 generate.check_budget = budget

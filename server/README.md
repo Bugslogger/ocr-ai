@@ -52,13 +52,16 @@ ws://localhost:8000/ws/invoices/jobs/<job_id>?interval=1
 
 Use `wss://<your-host>/ws/invoices/jobs/<job_id>` for HTTPS deployments. This socket monitors the same full extraction job created by the upload API. Fetch its details at any time with `GET /api/v1/invoices/jobs/<job_id>`; REST and socket snapshots expose the same job fields.
 
+Pass the upload form's status element to `extractInvoice`, for example `extractInvoice(file, document.getElementById("invoice-status"))` with a `<p id="invoice-status" role="status"></p>` in the form.
+
 ```javascript
-async function extractInvoice(file) {
+async function extractInvoice(file, statusElement) {
   const body = new FormData();
   body.append("file", file);
   const response = await fetch("/api/v1/invoices/jobs", { method: "POST", body });
   if (!response.ok) throw new Error(await response.text());
   const accepted = await response.json();
+  statusElement.textContent = accepted.stage_description;
   console.log("Job ID:", accepted.job_id);
   // Save this ID in application state so the user can reconnect later.
   const url = new URL(`/ws/invoices/jobs/${accepted.job_id}`, location.href);
@@ -71,6 +74,7 @@ async function extractInvoice(file) {
       return;
     }
     const job = message.job;
+    statusElement.textContent = job.stage_description;
     console.log({
       jobId: job.job_id,
       status: job.status,
@@ -95,7 +99,7 @@ Example event while waiting:
     "job_id": "0123456789abcdef0123456789abcdef",
     "status": "queued",
     "stage": "queued",
-    "stage_description": "Waiting in the invoice queue",
+    "stage_description": "Waiting in the invoice queue (position 2)",
     "progress_percent": 0,
     "progress_is_estimate": true,
     "queue_position": 2,
@@ -326,7 +330,7 @@ curl -X POST http://localhost:8000/api/v1/invoices/jobs \
   -F "file=@invoice.pdf;type=application/pdf"
 ```
 
-The response includes `job_id`, `status: "queued"`, `stage`, filename, timestamps, and null `result`/`error` fields. The `Location` response header gives the polling URL, and `Retry-After: 2` suggests waiting two seconds between checks.
+The response includes `job_id`, `status: "queued"`, `queue_position`, and `stage_description`. Display `stage_description` on upload acceptance and refresh it from later job snapshots. Position 1 is next to start when a worker is free. The `Location` response header gives the polling URL, and `Retry-After: 2` suggests waiting two seconds between checks.
 
 Poll **`GET /api/v1/invoices/jobs/{job_id}`**:
 
@@ -366,7 +370,7 @@ with httpx.Client(timeout=60) as client:
             break
         if job["status"] == "failed":
             raise RuntimeError(job["error"])
-        print(job["status"], job["stage"])
+        print(job["stage_description"])
         time.sleep(2)
 ```
 

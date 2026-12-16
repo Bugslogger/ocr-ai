@@ -273,10 +273,21 @@ def apply_receiver_name_policy(invoice_data):
 
 
 def apply_export_origin_fallback(invoice_data):
-    """Use export as invoice origin when the source has no origin declaration."""
+    """Recover declared invoice origins before considering the export fallback."""
+    from .tariff import iso2_from_country
+
+    origin_labels = {"country of origin", "country of manufacture", "goods origin", "coo"}
     for invoice in invoice_data["invoices"]:
         has_origin_evidence = invoice.pop("has_origin_evidence", None)
         order = invoice["order_level"]
+        declared_values = [field["value"] for field in order.get("additional_fields", [])
+                           if " ".join(field["label"].casefold().split()).rstrip(":： ") in origin_labels]
+        if declared_values:
+            has_origin_evidence = True
+            if not (order.get("origin_country") or "").strip():
+                countries = {iso2_from_country(value) for value in declared_values}
+                if len(countries) == 1 and None not in countries:
+                    order["origin_country"] = declared_values[0]
         export_country = order.get("export_country") or ""
         if (has_origin_evidence is False
                 and not (order.get("origin_country") or "").strip()
@@ -379,8 +390,8 @@ def _format_json_single(*, cleaned_text, layout_text, system_prompt, generate,
                     "with every line item from this request and only schema-permitted fields "
                     "at their specified object levels. Do not move item weights to invoice totals "
                     "or rename weight to gross_value. Preserve unfamiliar source fields in "
-                    "additional_fields at their original scope, with printed label, value, "
-                    "source_text and page_number (null if unavailable). "
+                    "additional_fields at their original scope, with a non-empty printed label and value. "
+                    "Use null for source_text or page_number if unavailable. "
                     "Do not infer or invent values to repair the response. "
                     "Use null for unknown values, double-quoted strings, and literal numbers "
                     "without currency symbols, thousands separators, or arithmetic expressions. "

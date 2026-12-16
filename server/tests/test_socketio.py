@@ -92,6 +92,8 @@ class SocketIOTests(TestCase):
                     ws.send_bytes(pdf_bytes())
                     accepted = self.event(ws, "invoice:accepted")
                     job_id = accepted["job"]["job_id"]
+                    self.assertEqual(accepted["job"]["queue_position"], 1)
+                    self.assertEqual(accepted["job"]["stage_description"], "Waiting in the invoice queue (position 1)")
                     self.assertTrue(started.wait(2))
                     self.assertEqual(self.event(ws, "invoice:progress")["job"]["job_id"], job_id)
                     self.send(ws, "gpu:subscribe", {"interval": 1})
