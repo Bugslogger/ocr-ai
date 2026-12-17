@@ -117,23 +117,22 @@ def lookup_job_extraction(connection, job_id: str) -> dict[str, Any] | None:
 
 def lookup_skus(connection, skus: set[str]) -> dict[str, dict[str, Any]]:
     """Return the most recent stored item for each SKU, if one exists."""
-    matches = {}
-    for sku in sorted({value.strip() for value in skus if isinstance(value, str) and value.strip()}):
-        row = connection.execute(
-            """SELECT existing_item.id, existing_item.item_data,
-                      existing_item.sku_exists_in_previous_documents
-               FROM extracted_items existing_item
-               JOIN extracted_invoices existing_invoice
-                 ON existing_invoice.id = existing_item.invoice_id
-               JOIN invoice_documents existing_document
-                 ON existing_document.id = existing_invoice.document_id
-               WHERE existing_item.sku_code = %s
-               ORDER BY existing_document.created_at DESC, existing_item.id DESC
-               LIMIT 1""",
-            (sku,),
-        ).fetchone()
-        if row:
-            matches[sku] = {"id": row[0], "item_data": row[1],
-                            "sku_exists_in_previous_documents": row[2]}
-    logger.info("SKU lookup completed: requested=%d matched=%d", len(skus), len(matches))
+    requested = sorted({value.strip() for value in skus if isinstance(value, str) and value.strip()})
+    if not requested:
+        return {}
+    rows = connection.execute(
+        """SELECT DISTINCT ON (item.sku_code)
+                  item.sku_code, item.id, item.item_data, item.sku_exists_in_previous_documents
+           FROM extracted_items item
+           JOIN extracted_invoices invoice ON invoice.id = item.invoice_id
+           JOIN invoice_documents document ON document.id = invoice.document_id
+           WHERE item.sku_code = ANY(%s::text[])
+           ORDER BY item.sku_code, document.created_at DESC, item.id DESC""",
+        (requested,),
+    ).fetchall()
+    matches = {
+        sku: {"id": item_id, "item_data": item_data, "sku_exists_in_previous_documents": previously_seen}
+        for sku, item_id, item_data, previously_seen in rows
+    }
+    logger.info("SKU lookup completed: requested=%d matched=%d", len(requested), len(matches))
     return matches

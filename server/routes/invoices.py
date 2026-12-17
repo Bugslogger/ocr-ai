@@ -67,7 +67,7 @@ def get_saved_invoice_result(job_id: str, response: Response) -> InvoiceExtracti
     from storage.repository import lookup_job_extraction
 
     try:
-        with connect() as connection:
+        with connect(create_if_missing=False) as connection:
             result = lookup_job_extraction(connection, job_id)
         if result is not None:
             response.headers.update(headers)

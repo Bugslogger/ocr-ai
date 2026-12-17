@@ -77,7 +77,8 @@ class InvoiceProcessor:
 
                 logger.info("Using database-aware invoice pipeline: filename=%s", filename)
                 stored = extract_lookup_classify_store(
-                    pdf, output_path=destination, source_filename=filename, job_id=job_id, **options,
+                    pdf, output_path=destination, source_filename=filename, job_id=job_id,
+                    initialize_database=False, **options,
                 )
                 return stored["extraction"]
             logger.info("Using standard invoice pipeline: filename=%s", filename)

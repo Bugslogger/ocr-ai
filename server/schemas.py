@@ -3,7 +3,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class JobStatus(StrEnum):
@@ -59,8 +59,18 @@ class ModelDownloadResponse(BaseModel):
 
 class ExtractedInvoice(BaseModel):
     order_level: dict[str, Any]
-    item_level: list[dict[str, Any]] = Field(min_length=1)
+    item_level: list[dict[str, Any]] = Field(
+        min_length=1,
+        description="National HTS codes require eight digits. Missing national codes can use a labeled HS fallback.",
+    )
     shipment: dict[str, Any]
+
+    @field_validator("item_level")
+    @classmethod
+    def format_items(cls, items):
+        from AI.tariff import format_classified_item
+
+        return [format_classified_item(item) for item in items]
 
 
 class MetadataOnlyFragment(BaseModel):

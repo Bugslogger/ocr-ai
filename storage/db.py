@@ -23,8 +23,8 @@ def log_database_errors(operation: str):
         raise
 
 
-def connect(config: PostgresConfig | None = None):
-    """Open a PostgreSQL connection. psycopg is imported only when used."""
+def connect(config: PostgresConfig | None = None, *, create_if_missing: bool = True):
+    """Open a PostgreSQL connection, optionally provisioning the database."""
     with log_database_errors("connect"):
         try:
             import psycopg
@@ -37,7 +37,8 @@ def connect(config: PostgresConfig | None = None):
             "PostgreSQL connection starting: host=%s port=%s database=%s user=%s sslmode=%s",
             settings.host, settings.port, settings.database, settings.user, settings.sslmode,
         )
-        ensure_database(settings)
+        if create_if_missing:
+            ensure_database(settings)
         connection = psycopg.connect(**settings.connection_kwargs())
     logger.info(
         "PostgreSQL connection established: host=%s port=%s database=%s",

@@ -210,7 +210,7 @@ class TariffTests(TestCase):
         generate = Mock(return_value=json.dumps({"hs6": "960810", "confidence": "MEDIUM", "needs_review": False,
                                                 "classification_reason": "The product matches disposable liquid ink"}))
         result = classify_item(item, inv["order_level"], matches, generate)
-        self.assertEqual(result["hs_code"], "3201")
+        self.assertIsNone(result["hs_code"])
         self.assertIsNone(result["hs6_code"])
         self.assertEqual(result["confidence"], "LOW")
         self.assertIn("rejected", result["classification_reason"])
@@ -265,7 +265,7 @@ class TariffTests(TestCase):
         matches = CatalogRetriever(ROWS).retrieve(inv["item_level"][0], inv["order_level"])
         generate = Mock(return_value=json.dumps({"hs6": "854442", "needs_review": False, "confidence": "HIGH"}))
         result = classify_item(inv["item_level"][0], inv["order_level"], matches, generate)
-        self.assertEqual(result["hs_code"], "854442")
+        self.assertIsNone(result["hs_code"])
         self.assertEqual(result["hs6_code"], "854442")
         self.assertEqual(result["destination_country_hts_code"], "854442")
         self.assertTrue(result["needs_review"])
@@ -294,20 +294,20 @@ class TariffTests(TestCase):
         item["hs_code"] = "8544.49"
         matches = CatalogRetriever(ROWS).retrieve(item, inv["order_level"])
         result = classify_item(item, inv["order_level"], matches, Mock(return_value='{"hs6":"854442","needs_review":false,"confidence":"MEDIUM"}'))
-        self.assertEqual(result["hs_code"], "854449")
+        self.assertIsNone(result["hs_code"])
         self.assertEqual(result["invoice_tariff_codes"]["hs_code"], "8544.49")
         self.assertTrue(result["needs_review"])
 
-    def test_invoice_hs_is_four_or_six_digits_with_original_evidence(self):
+    def test_invoice_hs_requires_eight_digits_and_keeps_original_evidence(self):
         inv = invoice()
         item = inv["item_level"][0]
         matches = CatalogRetriever(ROWS).retrieve(item, inv["order_level"])
-        for printed, heading in [("8708299000", "870829"), ("0101.21.0000", "010121"),
-                                 ("8544", "8544"), ("854442", "854442")]:
+        for printed, expected in [("8708299000", "8708299000"), ("0101.21.0000", "0101210000"),
+                                  ("8544", None), ("854442", None)]:
             with self.subTest(printed=printed):
                 item["hs_code"] = printed
                 result = classify_item(item, inv["order_level"], matches, Mock(return_value="invalid"))
-                self.assertEqual(result["hs_code"], heading)
+                self.assertEqual(result["hs_code"], expected)
                 self.assertEqual(result["invoice_tariff_codes"]["hs_code"], printed)
 
     def test_invoice_origin_hts_wins_even_when_model_fails_or_disagrees(self):
@@ -360,7 +360,7 @@ class TariffTests(TestCase):
                                                  "needs_review": False, "confidence": "HIGH"}))
         result = classify_item(item, inv["order_level"], matches, generate)
         generate.assert_not_called()
-        self.assertEqual(result["hs_code"], "870829")
+        self.assertEqual(result["hs_code"], "8708299000")
         self.assertIsNone(result["hs6_code"])
         self.assertEqual(result["manufacturing_country_hts_code"], "870829")
         self.assertEqual(result["manufacturing_country_hts_source"], "hs6_fallback")
@@ -791,7 +791,7 @@ class PipelineTests(TestCase):
                              + '\n\nLayout-aware OCR (JSON):\n{"pages":[]}')
             self.assertFalse((Path(folder) / "out" / "plain_invoice_text.txt").exists())
             item = result["invoices"][0]["item_level"][0]
-            self.assertEqual(item["hs_code"], "8544")
+            self.assertIsNone(item["hs_code"])
             self.assertEqual(item["manufacturing_country_hts_code"], "8544490000")
             self.assertEqual(item["destination_country_hts_code"], "8544490010")
             self.assertEqual(item["hts_extraction_source"], "invoice")

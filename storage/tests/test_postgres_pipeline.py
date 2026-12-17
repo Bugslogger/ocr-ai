@@ -3,10 +3,49 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, call, patch
 from uuid import uuid4
 
 from storage.pipeline import extract_lookup_classify_store
+
+
+class ConnectionLifetimeTests(unittest.TestCase):
+    def test_large_invoice_opens_database_only_for_lookup_and_insert(self):
+        read_db = MagicMock()
+        write_db = MagicMock()
+        read_db.execute.return_value.fetchall.return_value = []
+        items = [{"sku_code": f"SKU-{i:04}"} for i in range(800)]
+
+        def extract(*args, **kwargs):
+            connect.assert_not_called()
+            return {"invoices": [{"item_level": items}]}, None
+
+        def classify(parsed, *args, **kwargs):
+            read_db.close.assert_called_once()
+            self.assertEqual(connect.call_count, 1)
+            return parsed
+
+        with TemporaryDirectory() as folder:
+            pdf = Path(folder) / "invoice.pdf"
+            pdf.touch()
+            with (
+                patch("storage.pipeline.connect", side_effect=[read_db, write_db]) as connect,
+                patch("storage.pipeline._extract_document", side_effect=extract),
+                patch("storage.pipeline.initialize_schema") as initialize,
+                patch("AI.main.classify_parsed", side_effect=classify),
+                patch("storage.pipeline.store_extraction", return_value=17) as store,
+            ):
+                result = extract_lookup_classify_store(pdf, initialize_database=False)
+
+        self.assertEqual(result["item_count"], 800)
+        self.assertEqual(result["document_id"], 17)
+        initialize.assert_not_called()
+        self.assertEqual(connect.call_args_list, [call(create_if_missing=False)] * 2)
+        read_db.execute.assert_called_once()
+        self.assertEqual(read_db.execute.call_args.args[1], ([item["sku_code"] for item in items],))
+        self.assertIs(store.call_args.args[0], write_db)
+        self.assertEqual(len(store.call_args.args[1]["invoices"][0]["item_level"]), 800)
+        write_db.close.assert_called_once()
 
 
 @unittest.skipUnless(os.getenv("OCR_TEST_POSTGRES_DSN"), "requires a PostgreSQL test database")
@@ -22,7 +61,7 @@ class PostgresPipelineTests(unittest.TestCase):
             try:
                 observer.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(schema)))
 
-                def connect():
+                def connect(**kwargs):
                     return psycopg.connect(dsn, options=f"-c search_path={schema}")
 
                 def extract(*args, **kwargs):
@@ -60,6 +99,7 @@ class PostgresPipelineTests(unittest.TestCase):
 
         from server.app import app
         from server.services.invoice_jobs import InvoiceJobService
+        from storage.db import initialize_schema
 
         def extract(*args, **kwargs):
             return {"invoices": [{
@@ -78,6 +118,7 @@ class PostgresPipelineTests(unittest.TestCase):
             with (
                 patch.dict(os.environ, {"INVOICE_DB_ENABLED": "true"}),
                 patch("storage.db.connect", side_effect=connect),
+                patch("storage.db.initialize_schema", wraps=initialize_schema) as startup_initialize,
                 patch("storage.pipeline.connect", side_effect=connect),
                 patch("storage.pipeline._extract_document", side_effect=extract),
                 patch("AI.main.classify_parsed", side_effect=lambda parsed, *args, **kwargs: parsed) as classify,
@@ -112,5 +153,6 @@ class PostgresPipelineTests(unittest.TestCase):
                     ).fetchone()
                     self.assertEqual(row[0], saved.json())
                 classify.assert_called_once()
+                startup_initialize.assert_called_once()
                 count = observer.execute("SELECT COUNT(*) FROM extracted_items").fetchone()[0]
                 self.assertEqual(count, 2)

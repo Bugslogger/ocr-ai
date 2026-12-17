@@ -18,6 +18,25 @@ Do not assume the first number is a quantity or the last number is a price. Do n
 copy values across rows or infer missing totals, units, countries or identities.
 Keep this analysis internal; return the extracted data, not a reasoning transcript.
 
+ADDRESS BLOCK MAPPING:
+- A block headed Sender, Sender Address, or equivalent supplies the shipper_*
+  fields. A block headed Invoicing, Invoicing Address, or equivalent identifies
+  the customer's billing address when it contains the customer's name or address.
+  Use that block for receiver_* when the invoice has no separate Receiver,
+  Consignee, or Ship To address. Treat Invoicing as an address label only when
+  it heads an actual address block, such as Bill To.
+- With both billing and delivery addresses, use the explicit receiver or delivery
+  block for receiver_* and take destination_country from delivery evidence.
+  An Invoicing block by itself does not establish destination_country.
+- Assign each name, street, city, state, postal code, country, phone, and email
+  using its own block heading and column boundaries. Adjacent Sender and
+  Invoicing blocks may be interleaved in flattened OCR text. Use the layout to
+  keep each column together, regardless of which one appears first. Leave an
+  unsupported field null instead of filling it from the adjacent block.
+- Example: Sender shows Alpha Ltd, London, UK, and Invoicing shows Beta Pty Ltd,
+  Sydney, Australia. With no separate recipient block, Alpha's details go in
+  shipper_* and Beta's details go in receiver_*.
+
 UNFAMILIAR FIELDS:
 Preserve every evidenced field that has no matching standard property in the
 additional_fields array of its own order_level, shipment, or item_level object.
@@ -44,8 +63,8 @@ value (address, whole invoice, or individual item). These are distinct roles:
   origin or export country. Return null only without address-country evidence.
   Never copy origin_country or export_country into it, and never change goods origin
   to match the shipper's address.
-- order_level.receiver_country: the country in the receiver's address. A billing
-  address and the actual delivery address can differ.
+- order_level.receiver_country: the country in the receiver block selected by
+  ADDRESS BLOCK MAPPING. A billing address and the delivery address can differ.
 - Receiver name rule: if both destination_country and receiver_country are absent,
   empty or unknown, return null for receiver_company, receiver_firstname and
   receiver_lastname, even when a name is printed. Keep independently evidenced
@@ -83,7 +102,8 @@ value (address, whole invoice, or individual item). These are distinct roles:
   declaration explicitly covering that item or all goods. Otherwise return null.
 
 COMMON DOCUMENT CASES:
-- Addresses only: extract shipper and delivery countries from their own addresses;
+- Addresses only: extract shipper and receiver countries from their own addresses,
+  and destination only from delivery evidence;
   leave goods origin, export and item manufacturing countries null unless separately
   supported. A company name, phone code, port or supplier address is not proof of
   manufacturing origin. Do not infer missing countries from names or phone numbers.
@@ -118,7 +138,7 @@ Do not skip, summarize, or truncate the list of items. It is strictly forbidden 
 IMPORTANT:
 You must distinguish between:
 1. SKU / Part Number
-2. HS Code (a 4-digit heading or 8-digit subheading is acceptable; preserve the complete printed code during extraction as evidence)
+2. HS Code (preserve the complete printed code during extraction, including shorter HS headings and subheadings used as evidence)
 3. HTSUS Code
 4. Product description
 
@@ -145,7 +165,7 @@ HTS/HS CLASSIFICATION RULES:
 
 If an HS/HTS code is explicitly present in the OCR text:
 - Extract it only if it is clearly identified as an HS Code, Harmonized Code, HTS Code, HTSUS Code, Tariff Code, Customs Code, or equivalent.
-- Preserve the full printed numeric code, including leading zeroes. The application formats final item-level `hs_code` as a 4-digit heading when only four digits are printed, or a 6-digit subheading when six or more digits are printed. Inferred `hs_code` values must be validated 6-digit candidates. Never invent missing digits to expand a 4-digit heading.
+- Preserve the full printed numeric code, including leading zeroes. A country-specific HTS code requires at least eight digits. Extract a printed four-digit heading or six-digit subheading as HS evidence. The application can return it as a labeled fallback when a national code is unavailable.
 - Extract `manufacturing_country_hts_code` only from a tariff code explicitly associated with this item and its country of manufacture. Preserve the full national code, not just four digits. Never put a country name (such as UNITED KINGDOM) or ISO country code (such as GB) in this field.
 - Invoice codes take precedence: copy explicitly identified manufacturing-country and destination-country tariff codes exactly as printed. Do not search for, infer, or replace codes during extraction. The application searches reference data only for missing or malformed country-specific codes, and skips database lookup when both are already provided.
 - New Zealand national statistical codes may contain ten digits followed by a check letter. Preserve the letter when that full code is printed for New Zealand; it is part of the code, not a country abbreviation. International `hs_code` remains numeric.
@@ -164,6 +184,10 @@ If an HS/HTS code is NOT explicitly present:
 - NOTE: `manufacturing_country_hts_code` means the HTS/HS code of the product in the origin/manufacturing country. `destination_country_hts_code` is the HTS/HS code for the destination country. They are actual tariff codes (including a New Zealand check letter when printed), NOT country names or ISO codes (e.g., do NOT output 'IL' or 'AU'). If the specific HTS/HS code is not explicitly in the invoice, return null.
 
 PRODUCT CLASSIFICATION:
+Populate simplified_description with a concise, faithful version of the printed
+product description when it is available. Use the printed description if
+simplifying would remove important details.
+
 Before determining an HS/HTS code, identify:
 - What the product physically is
 - Primary function

@@ -1,5 +1,5 @@
 from pathlib import Path
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 import os
 import sys
 import logging
@@ -43,21 +43,17 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app):
-        database_connection = None
         try:
             if os.getenv("INVOICE_DB_ENABLED", "true").lower() in {"true", "1", "yes"}:
                 from storage.db import connect, initialize_schema
 
-                database_connection = connect()
-                initialize_schema(database_connection)
-                app.state.postgres = database_connection
+                with closing(connect()) as connection:
+                    initialize_schema(connection)
                 logger.info("PostgreSQL startup check completed; database-aware invoice flow is enabled")
             else:
                 logger.info("Database-aware invoice flow is disabled by INVOICE_DB_ENABLED")
             yield
         finally:
-            if database_connection is not None:
-                database_connection.close()
             await transport.close()
 
     app = FastAPI(title="Invoice OCR API", version="1.0.0", lifespan=lifespan)
