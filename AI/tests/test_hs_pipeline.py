@@ -173,6 +173,57 @@ class HSPipelineTests(TestCase):
         self.assertEqual(len(matches["origin_candidates"]), 101)
         self.assertEqual([call.kwargs["offset"] for call in query.fetch_objects.call_args_list], [0, 100])
 
+    def test_printed_hs8_restricts_weaviate_and_qwen_uses_upload_notes(self):
+        retriever, generate, query = self.make(country_map={"JP": "jp-id"})
+        query.fetch_objects.return_value.objects = [
+            record("3215.19.01.00"), record("3215190101"), record("3215190200"),
+        ]
+        item = {**ITEM, "hs_code": "3215.19.01"}
+        matches = retriever.retrieve(item, {})
+        filters = query.fetch_objects.call_args.kwargs["filters"].filters
+        self.assertEqual(filters[0].value, "jp-id")
+        self.assertEqual({f.value for f in filters[1].filters},
+                         {"32151901*", "3215.1901*", "321519.01*", "3215.19.01*"})
+        generate.return_value = json.dumps({
+            **selection(), "origin_national_code": "3215190101", "destination_national_code": None,
+        })
+        result = classify_item(item, {}, matches, generate, notes="Used for flexographic printing")
+        payload = json.loads(generate.call_args.args[0][1]["content"])
+        self.assertEqual(payload["product"], ITEM["product_description"])
+        self.assertEqual(payload["notes"], "Used for flexographic printing")
+        self.assertEqual([row["national_code"] for row in payload["origin_candidates"]],
+                         ["3215.19.01.00", "3215190101"])
+        self.assertEqual(result["manufacturing_country_hts_code"], "3215190101")
+        self.assertEqual(result["hs6_code"], "321519")
+
+    def test_qwen_only_sees_ranked_national_candidates_and_residual_code(self):
+        retriever, generate, query = self.make(country_map={"JP": "jp-id"})
+        rows = [record(f"321519{i:04d}", description="Gravure printing ink") for i in range(24)]
+        rows.extend([
+            record("3215199998", description="Magenta flexographic printing ink"),
+            record("3215199999", description="Other"),
+        ])
+        query.fetch_objects.return_value.objects = rows
+        matches = retriever.retrieve(ITEM, {})
+        generate.return_value = json.dumps({
+            **selection(), "origin_national_code": "3215199998", "destination_national_code": None,
+        })
+        result = classify_item(ITEM, {}, matches, generate, notes="Flexographic press")
+        payload = json.loads(generate.call_args.args[0][1]["content"])
+        shortlist = [row["national_code"] for row in payload["origin_candidates"]]
+        self.assertEqual(len(matches["origin_candidates"]), 26)
+        self.assertEqual(len(shortlist), 12)
+        self.assertEqual(shortlist[0], "3215199998")
+        self.assertIn("3215199999", shortlist)
+        self.assertNotIn("3215190023", shortlist)
+        self.assertEqual(result["manufacturing_country_hts_code"], "3215199998")
+
+        generate.return_value = json.dumps({
+            **selection(), "origin_national_code": "3215190023", "destination_national_code": None,
+        })
+        result = classify_item(ITEM, {}, matches, generate, notes="Flexographic press")
+        self.assertEqual(result["manufacturing_country_hts_source"], "hs6_fallback")
+
     def test_valid_printed_origin_code_skips_that_country_and_restricts_hs6(self):
         retriever, generate, query = self.make()
         retriever.retrieve({**ITEM, "manufacturing_country_hts_code": "3215190000"}, ORDER)

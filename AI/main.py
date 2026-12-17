@@ -71,7 +71,7 @@ def classify_parsed(parsed, destination, *, catalog_path=None, national_path=Non
         matches = fetch_hts(parsed, retriever, item_filter=selected)
         save_json(destination / "db_matches.json", matches)
         report("classifying_items")
-        result = update_invoice(parsed, matches, generate, item_filter=selected)
+        result = update_invoice(parsed, matches, generate, item_filter=selected, notes=notes)
         save_json(destination / "final_classification.json", result)
         report("completed")
         return result

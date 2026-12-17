@@ -23,16 +23,14 @@ class CatalogWeaviateRetriever:
                        or item.get("simplified_description") or "")
         # Printed evidence constrains selection; it is never replaced by an unrelated HS.
         prefix = None
+        printed_hs = code_digits(item.get("hs_code"))
+        if printed_hs == code_digits(item.get("sku_code")):
+            printed_hs = None
         origin = invoice_national_code(item, "manufacturing_country_hts_code")
         if origin:
             prefix = re.match(r"[0-9]+", national_code_key(origin, matches["origin_iso"]))[0][:6]
-        for evidence in (origin, item.get("hs_code")):
-            if prefix:
-                break
-            digits = code_digits(evidence)
-            if digits and (len(digits) == 4 or 6 <= len(digits) <= 12) and digits != code_digits(item.get("sku_code")):
-                prefix = digits[:6]
-                break
+        if not prefix and printed_hs and (len(printed_hs) == 4 or 6 <= len(printed_hs) <= 12):
+            prefix = printed_hs[:6]
         candidates = self.catalog.retrieve(item, order)["hs_candidates"]
         if prefix:
             # Include explicit evidence even when its title has no lexical overlap.
@@ -80,8 +78,11 @@ class CatalogWeaviateRetriever:
         if not selected:
             return matches
         matches["hs_candidates"] = [row for row in candidates if row["hs_code"] == selected]
+        national_prefix = selected
+        if printed_hs and 7 <= len(printed_hs) <= 12 and printed_hs.startswith(selected):
+            national_prefix = printed_hs[:8]
         self.report("retrieving_national_tariffs")
-        with timed_stage("retrieving_national_tariffs", hs6=selected):
-            national = self.national.retrieve_by_hs6(item, order, selected)
+        with timed_stage("retrieving_national_tariffs", hs6=selected, hs_prefix=national_prefix):
+            national = self.national.retrieve_by_hs_prefix(item, order, national_prefix)
         matches.update(national, source="catalog HS6 + Weaviate Hs_category")
         return matches

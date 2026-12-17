@@ -421,7 +421,7 @@ def fetch_hts(parsed_json, retriever, item_filter=None):
 
 
 @timed_pipeline("classifying_items")
-def update_invoice(parsed_json, db_matches_output, generate, item_filter=None):
+def update_invoice(parsed_json, db_matches_output, generate, item_filter=None, *, notes=None):
     from .tariff import classify_item
 
     for match in db_matches_output:
@@ -432,5 +432,5 @@ def update_invoice(parsed_json, db_matches_output, generate, item_filter=None):
         if item_filter is not None and not item_filter(invoice_index, item_index, item, invoice):
             continue
         with timed_stage("classifying_item", invoice_index=invoice_index, item_index=item_index):
-            item.update(classify_item(item, invoice["order_level"], match, generate))
+            item.update(classify_item(item, invoice["order_level"], match, generate, notes=notes))
     return parsed_json
