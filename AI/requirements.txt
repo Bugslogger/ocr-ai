@@ -1,4 +1,5 @@
-# Qwen3-8B: CUDA inference with optional 4-bit NF4 quantization.
+# Qwen2.5-14B: local Transformers inference; vLLM server has a separate environment.
+httpx==0.28.1
 torch>=2.10,<3
 transformers==4.57.1
 accelerate>=1,<2

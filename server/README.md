@@ -1,5 +1,10 @@
 # Invoice API
 
+For shared external Qwen inference, see the [vLLM deployment guide](../deployment/vllm/README.md).
+GPU status includes `configuration.qwen_backend` and `qwen_external_ready` (also in Swagger).
+`loaded_models.qwen` reports only local model loading; it is false for external vLLM.
+Invoice request/response and WebSocket contracts are unchanged.
+
 ## Socket.IO: multiple events on one connection
 
 Connect a Socket.IO v4 client to the API origin with `path: "/socket.io"`. One connection supports `invoice:submit`, job lookup/subscription, progress/queue updates, final JSON, and GPU status. See the [complete Socket.IO guide](SOCKETIO_GUIDE.md) for event payloads and a working browser example. The older `/ws/...` endpoints use plain WebSocket protocols and remain available.

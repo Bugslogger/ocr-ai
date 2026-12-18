@@ -30,8 +30,11 @@ def _database_session(connection, *, create_if_missing):
 
 def _extract_document(pdf: Path, destination: Path, *, models, generate, report):
     report("loading_models")
-    bundle = models if models is not None else {"qwen": download_qwen()}
-    generator = generate or make_generator(**bundle["qwen"])
+    from AI.model_config import QWEN_BACKEND
+    bundle = models if models is not None else {}
+    if generate is None and not bundle and QWEN_BACKEND == "transformers":
+        bundle = {"qwen": download_qwen()}
+    generator = generate if generate is not None else make_generator(**bundle.get("qwen", {}))
     extract_doc(pdf, destination, bundle.get("ocr"), progress=report)
     report("extracting_json")
     return format_json(

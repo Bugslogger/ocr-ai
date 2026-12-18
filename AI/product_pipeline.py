@@ -110,7 +110,7 @@ def identify_products(invoice_data, output_path=None, *, generate=None, progress
                 if generate is None and any((item.get(key) or "").strip() for key in
                                             ("product_description", "simplified_description")):
                     report("loading_product_model")
-                    generate = make_generator(**download_qwen())
+                    generate = make_generator()
                 report("identifying_product")
                 products.append({
                     "invoice_index": invoice_index, "item_index": item_index,

@@ -12,7 +12,8 @@ from .performance import timed_pipeline, timed_stage, timed_lock
 
 
 def download_models(*, include_ocr=True):
-    models = {"qwen": download_qwen()}
+    from .model_config import QWEN_BACKEND
+    models = {"qwen": download_qwen()} if QWEN_BACKEND == "transformers" else {}
     if include_ocr:
         models["ocr"] = download_ocr()
     return models
@@ -95,9 +96,9 @@ def doc_pipeline(doc_path, output_path=None, *, catalog_path=None, national_path
     # Serialize only calls sharing the same model bundle; workers own copies.
     with timed_lock(pipeline_lock(), "pipeline_lock_wait"):
         report("loading_models")
-        models = models if models is not None else download_models(include_ocr=False)
+        models = models if models is not None else ({} if generate is not None else download_models(include_ocr=False))
         if generate is None:
-            generate = make_generator(**models["qwen"])
+            generate = make_generator(**models.get("qwen", {}))
         extract_doc(pdf, destination, models.get("ocr"), progress=report)
         extracted = (destination / "extracted_text.txt").read_text(encoding="utf-8")
         layout = (destination / "layout_aware_text.txt").read_text(encoding="utf-8")

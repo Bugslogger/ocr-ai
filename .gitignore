@@ -4,6 +4,7 @@ __pycache__/
 venv/
 .cache/
 .venv/
+.venv-vllm/
 /.env
 /output/
 /AI/output/

@@ -5,6 +5,17 @@ This module performs no model loading, downloads, or framework imports.
 """
 import os
 
+QWEN_BACKEND = os.getenv("QWEN_BACKEND", "transformers").strip().lower()
+if QWEN_BACKEND not in {"transformers", "vllm"}:
+    raise ValueError("QWEN_BACKEND must be transformers or vllm")
+VLLM_CONFIG = {
+    "base_url": os.getenv("VLLM_BASE_URL", "http://127.0.0.1:8001/v1"),
+    "api_key": os.getenv("VLLM_API_KEY", "EMPTY"),
+    "model": os.getenv("VLLM_MODEL_ID") or os.getenv("QWEN_MODEL_ID", "Qwen/Qwen2.5-14B-Instruct-1M"),
+    "timeout": float(os.getenv("VLLM_TIMEOUT_SECONDS", "300")),
+    "structured_output": os.getenv("VLLM_STRUCTURED_OUTPUT", "false").lower() in {"true", "1", "yes"},
+}
+
 # Reduce CUDA allocator fragmentation for long-running invoice workers. This
 # must be set before PyTorch initializes its CUDA allocator.
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")

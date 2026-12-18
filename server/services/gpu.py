@@ -128,11 +128,16 @@ class GPUMonitor:
             cuda = runtime["cuda_available"]
             # PaddleOCR may use CPU or its own CUDA runtime. PyTorch telemetry
             # cannot prove Paddle GPU readiness; BF16 is no longer required.
-            from AI.model_config import Oconfig
+            from AI.model_config import Oconfig, QWEN_BACKEND
+            external_ready, external_detail = None, None
+            if QWEN_BACKEND == "vllm":
+                from AI.vllm_backend import get_generator
+                external_ready, external_detail = get_generator().readiness()
             ready = None if Oconfig["device"].startswith("gpu") else False
             from AI import model
             loaded_models = model.loaded_model_kinds()
             configuration = {
+                "qwen_backend": QWEN_BACKEND, "qwen_external_ready": external_ready,
                 **runtime, "cuda_driver_version": telemetry["driver_cuda"],
                 "cuda_visible_devices": os.getenv("CUDA_VISIBLE_DEVICES"),
                 "cuda_device_order": os.getenv("CUDA_DEVICE_ORDER"),
@@ -146,6 +151,9 @@ class GPUMonitor:
                     {"name": "telemetry", "passed": telemetry["available"], "detail": "NVIDIA driver telemetry is accessible"},
                 ],
             }
+            if external_detail is not None:
+                configuration["checks"].append({"name": "vllm", "passed": external_ready,
+                                                 "detail": external_detail})
             self._cached = GPUStatusResponse(
                 sampled_at=datetime.now(timezone.utc), available=cuda,
                 in_use=_aggregate([gpu["in_use"] for gpu in devices]),

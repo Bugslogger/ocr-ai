@@ -216,7 +216,14 @@ def qwen_generate(messages, Qtokenizer, Qmodel, max_new_tokens=None, temperature
     return Qtokenizer.decode(generated, skip_special_tokens=True).strip()
 
 
-def make_generator(Qtokenizer, Qmodel):
+def make_generator(Qtokenizer=None, Qmodel=None):
+    from .model_config import QWEN_BACKEND
+    if QWEN_BACKEND == "vllm":
+        from .vllm_backend import get_generator
+        return get_generator()
+    if Qtokenizer is None and Qmodel is None:
+        from .model import download_qwen
+        return make_generator(**download_qwen())
     def generate(messages, **kwargs):
         return qwen_generate(messages, Qtokenizer, Qmodel, **kwargs)
 
@@ -349,7 +356,15 @@ def _format_json_single(*, cleaned_text, layout_text, system_prompt, generate,
         check = getattr(generate, "check_budget", None)
         if callable(check):
             check(messages, Qconfig["max_new_tokens"])
-        response = generate(messages, **Qconfig)
+        options = dict(Qconfig)
+        if getattr(generate, "supports_invoice_schema", False) is True:
+            from copy import deepcopy
+            if chunk_context is None:
+                schema = deepcopy(MODEL_INVOICE_SCHEMA)
+                for key in ("metadata_only_fragments", "extraction_warnings"):
+                    schema["properties"].pop(key, None)
+            options["schema"] = schema
+        response = generate(messages, **options)
         try:
             with timed_stage("validating_invoice_json"):
                 value = parse_json_maybe(response)

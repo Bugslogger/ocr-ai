@@ -1,0 +1,3 @@
+# Candidate server pin: protocol verified; GPU acceptance is required on the A40.
+# Install ONLY in .venv-vllm, never in the API/Paddle environment.
+vllm==0.13.0

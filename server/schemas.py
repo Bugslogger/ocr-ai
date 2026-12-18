@@ -150,6 +150,8 @@ class GPUConfigCheck(BaseModel):
 
 
 class GPUConfiguration(BaseModel):
+    qwen_backend: str = "transformers"
+    qwen_external_ready: bool | None = None
     python_version: str
     torch_version: str | None = None
     cuda_runtime_version: str | None = None

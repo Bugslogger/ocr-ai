@@ -37,11 +37,17 @@ def model_context():
 
 
 def pipeline_lock():
+    from .model_config import QWEN_BACKEND
+    if QWEN_BACKEND == "vllm":
+        return RLock()  # HTTP inference may overlap; OCR has its own shared lock.
     runtime = _runtime.get()
     return runtime["pipeline_lock"] if runtime is not None else _default_pipeline_lock
 
 
 def ocr_lock():
+    from .model_config import QWEN_BACKEND
+    if QWEN_BACKEND == "vllm":
+        return _default_ocr_lock
     runtime = _runtime.get()
     return runtime["ocr_lock"] if runtime is not None else _default_ocr_lock
 
@@ -93,7 +99,8 @@ def download_model_files():
 def download_ocr():
     """Load the two-model PaddleOCR pipeline once on the configured device."""
     with _lock:
-        models = cached_models()
+        from .model_config import QWEN_BACKEND
+        models = _models if QWEN_BACKEND == "vllm" else cached_models()
         if "ocr" not in models:
             for setting, value in PADDLE_ENV_CONFIG.items():
                 os.environ.setdefault(setting, value)
@@ -118,6 +125,9 @@ def download_ocr():
 
 @timed_pipeline("loading_qwen_model")
 def download_qwen():
+    from .model_config import QWEN_BACKEND
+    if QWEN_BACKEND != "transformers":
+        raise RuntimeError("Local Qwen loading is disabled for the vLLM backend. Stop vLLM before selecting Transformers.")
     with _lock:
         models = cached_models()
         if "qwen" not in models:

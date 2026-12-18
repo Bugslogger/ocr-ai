@@ -1,5 +1,9 @@
 # Invoice OCR and tariff classification
 
+Qwen supports an opt-in shared vLLM service through `QWEN_BACKEND=vllm`.
+Transformers remains the default. See the [vLLM deployment and benchmark guide](../deployment/vllm/README.md)
+for isolated installation, configuration, GPU acceptance checks and rollback.
+
 The `AI` package converts a PDF into structured invoice JSON, retrieves tariff candidates, and asks Qwen to select from those candidates. The same implementation runs from the command line, Python, and both notebooks. All invoices and their line items are processed, including items with duplicate or missing SKUs.
 
 `hs6_code` contains the international six-digit classification. National HTS codes require at least eight digits, excluding formatting separators and any New Zealand check letter. When a national code is unavailable, its field returns the supported HS6 or a printed HS4 heading with an explicit fallback source and `needs_review=true`. Printed codes are retained separately as invoice evidence.
