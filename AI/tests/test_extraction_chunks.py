@@ -261,7 +261,7 @@ class ChunkSchemaRecoveryTests(TestCase):
         for field, value in item.items():
             self.assertEqual(extracted[field], value)
         self.assertNotIn("gross_weight", extracted)
-        self.assertIsNone(result["invoices"][0]["order_level"]["gross_weight"])
+        self.assertIsNone(result["invoices"][0]["order_level"]["weight"])
         first, retry = [call.args[0] for call in generate.call_args_list[1:3]]
         self.assertEqual(first[0], retry[0])
         self.assertTrue(retry[1]["content"].startswith(first[1]["content"]))
@@ -326,7 +326,7 @@ class ChunkSchemaRecoveryTests(TestCase):
         self.assertEqual(len(invoice["item_level"]), 8)
         self.assertTrue(all(item["sku_code"] == "DUP" and item["gross_value"] == 100
                             for item in invoice["item_level"]))
-        self.assertIsNone(invoice["order_level"]["net_weight"])
+        self.assertIsNone(invoice["order_level"]["weight"])
         self.assertEqual(generate.call_count, 16)
 
     def test_persistent_invalid_chunks_stop_at_indivisible_row(self):

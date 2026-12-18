@@ -13,10 +13,10 @@ class NationalFallbackTests(TestCase):
         self.assertEqual(invoice_national_code({field: "0123.45.67"}, field, "NZ"), "0123.45.67")
         item = enforce_tariff_minimum({"hs_code": "012345", "hs6_code": "012345",
                                       field: "0123.45.67", "destination_tariff_code": "0123.45.67"})
-        self.assertIsNone(item["hs_code"])
+        self.assertEqual(item["hs_code"], "012345")
         self.assertEqual(item["hs6_code"], "012345")
         self.assertEqual(item[field], "0123.45.67")
-        self.assertTrue(item["needs_review"])
+        self.assertNotIn("needs_review", item)
 
     def test_seven_digit_catalog_candidate_is_rejected(self):
         hs6, destination, _, review, _ = validate_selection(
@@ -45,6 +45,7 @@ class NationalFallbackTests(TestCase):
         self.assertEqual(result["destination_country_hts_source"], "hs6_fallback")
         self.assertTrue(result["needs_review"])
         self.assertEqual(result["hs6_code"], "321519")
+        self.assertEqual(result["hs_code"], "321519")
         generate.assert_not_called()
 
     def test_printed_heading_remains_evidence_without_inventing_digits(self):

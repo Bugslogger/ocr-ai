@@ -44,7 +44,7 @@ class AdaptiveExtractionTests(TestCase):
         for item, expected in zip(inv["item_level"], original["invoices"][0]["item_level"]):
             self.assertEqual(item["additional_fields"], expected["additional_fields"])
             self.assertIsNone(item["gross_value"])
-        self.assertIsNone(inv["order_level"]["net_weight"])
+        self.assertIsNone(inv["order_level"]["weight"])
 
     def test_continuations_preserve_repeated_extra_occurrences_at_each_scope(self):
         plain, layout = document(pages=2)

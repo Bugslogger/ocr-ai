@@ -47,6 +47,30 @@ class ConnectionLifetimeTests(unittest.TestCase):
         self.assertEqual(len(store.call_args.args[1]["invoices"][0]["item_level"]), 800)
         write_db.close.assert_called_once()
 
+    def test_sku_with_no_cached_hs_is_classified_from_the_current_description(self):
+        items = [{"sku_code": "SKU-1", "product_description": "Electric cable with connectors"}]
+        extracted = {"invoices": [{"item_level": items}]}
+        cached = {"SKU-1": {"id": 12, "item_data": {"hs_code": None, "hs6_code": None}}}
+
+        def classify(parsed, destination, *, item_filter, **kwargs):
+            self.assertTrue(item_filter(0, 0, items[0], parsed["invoices"][0]))
+            items[0]["hs_code"] = "854442"
+            return parsed
+
+        with TemporaryDirectory() as folder:
+            pdf = Path(folder) / "invoice.pdf"
+            pdf.touch()
+            with (
+                patch("storage.pipeline._extract_document", return_value=(extracted, None)),
+                patch("storage.pipeline.lookup_skus", return_value=cached),
+                patch("AI.main.classify_parsed", side_effect=classify) as classify_parsed,
+                patch("storage.pipeline.store_extraction", return_value=17),
+            ):
+                result = extract_lookup_classify_store(pdf, connection=MagicMock(), initialize_database=False)
+
+        classify_parsed.assert_called_once()
+        self.assertEqual(result["extraction"]["invoices"][0]["item_level"][0]["hs_code"], "854442")
+
 
 @unittest.skipUnless(os.getenv("OCR_TEST_POSTGRES_DSN"), "requires a PostgreSQL test database")
 class PostgresPipelineTests(unittest.TestCase):

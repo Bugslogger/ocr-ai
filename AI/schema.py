@@ -8,13 +8,13 @@ ORDER_FIELDS = (
     "shipper_email shipper_phone_number shipper_country shipper_state shipper_city "
     "shipper_zipcode shipper_address1 shipper_address2 receiver_company receiver_firstname "
     "receiver_lastname receiver_phone_number receiver_country receiver_state receiver_city "
-    "receiver_zipcode receiver_address1 receiver_address2 receiver_email gross_weight "
-    "net_weight package_count total_quantity total_amount shipping_and_handling "
+    "receiver_zipcode receiver_address1 receiver_address2 receiver_email weight "
+    "package_count total_quantity total_amount shipping_and_handling "
     "total_item_value dimensions_cm origin_phone_code destination_phone_code "
     "origin_country destination_country export_country"
 ).split()
 ORDER_NUMBER_FIELDS = (
-    "gross_weight net_weight package_count total_quantity total_amount "
+    "weight package_count total_quantity total_amount "
     "shipping_and_handling total_item_value"
 ).split()
 ITEM_FIELDS = (
@@ -115,6 +115,9 @@ INVOICE_SCHEMA["properties"]["extraction_warnings"] = {
 
 # Describe existing fields without changing the API's required keys or types.
 _invoice_properties = INVOICE_SCHEMA["properties"]["invoices"]["items"]["properties"]
+_invoice_properties["order_level"]["properties"]["weight"] = {
+    **NUMBER, "description": "Invoice-wide weight. Prefer Weight, then Gross Weight, then Net Weight. Null if absent.",
+}
 for _group in (_invoice_properties["order_level"]["properties"],
                _invoice_properties["item_level"]["items"]["properties"]):
     for _field, _description in {**COMPANY_DESCRIPTIONS, **COUNTRY_DESCRIPTIONS,
@@ -134,10 +137,33 @@ MODEL_INVOICE_SCHEMA["properties"]["invoices"]["items"]["properties"]["has_origi
 }
 
 
+def normalize_order_weight(order):
+    """Use one invoice weight and preserve any different legacy measurement."""
+    result = dict(order)
+    if not any(key in result for key in ("gross_weight", "net_weight")):
+        return result
+    result.setdefault("weight", None)
+    for key in ("gross_weight", "net_weight"):
+        value = result.pop(key, None)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"Invalid invoice JSON at order_level.{key}: expected a number or null")
+        if result["weight"] is None:
+            result["weight"] = value
+        elif value != result["weight"]:
+            extras = result.get("additional_fields", [])
+            entry = {"label": key.replace("_", " ").capitalize(), "value": str(value),
+                     "source_text": None, "page_number": None}
+            if isinstance(extras, list) and entry not in extras:
+                result["additional_fields"] = [*extras, entry]
+    return result
+
+
 def _fill_missing_fields(value, schema):
     """Materialize absent nullable fields without coercing supplied values."""
     if schema.get("type") == "object" and isinstance(value, dict):
-        result = dict(value)
+        result = normalize_order_weight(value) if "weight" in schema["properties"] else dict(value)
         for key, field_schema in schema["properties"].items():
             if key not in result:
                 if "null" in field_schema["type"]:

@@ -62,9 +62,12 @@ def full_tariff_key(value, jurisdiction=None):
 
 
 def enforce_tariff_minimum(item):
-    """Clean public tariff fields, including legacy cached results."""
+    """Validate the public HS code and enforce national-code lengths."""
+    hs = code_digits(item.get("hs_code"))
+    if item.get("hs_code") is not None and (not hs or len(hs) not in {6, 8, 9, 10, 11, 12}):
+        item["hs_code"] = None
+        item["needs_review"] = True
     for field, jurisdiction, source in (
-        ("hs_code", None, None),
         ("manufacturing_country_hts_code", item.get("hts_origin_iso"), "manufacturing_country_hts_source"),
         ("destination_country_hts_code", item.get("hts_destination_iso"), "destination_country_hts_source"),
         ("destination_tariff_code", item.get("hts_destination_iso"), None),
@@ -84,13 +87,16 @@ def format_classified_item(item, *, extracted=None):
     printed = code_digits(evidence.get("hs_code") or full_tariff_key(item.get("hs_code")))
     hs6 = code_digits(item.get("hs6_code"))
     sku = code_digits(extracted.get("sku_code"))
-    fallback = hs6 if hs6 and len(hs6) == 6 and hs6 != sku else None
+    selected_hs6 = hs6 if hs6 and len(hs6) == 6 and hs6 != sku else None
+    fallback = selected_hs6
     if fallback is None and printed and printed != sku and (len(printed) == 4 or 6 <= len(printed) <= 12):
         fallback = printed[:6]
 
     # Rebuild fallbacks so cached results and newly classified items follow the
     # same rules, and the source never describes a fallback as a national code.
     enforce_tariff_minimum(item)
+    if item.get("hs_code") is None and selected_hs6:
+        item["hs_code"] = selected_hs6
     if fallback:
         for field, source in (
             ("manufacturing_country_hts_code", "manufacturing_country_hts_source"),

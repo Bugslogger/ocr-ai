@@ -11,6 +11,9 @@ from .utils import (extract_doc, format_json, make_generator,
 from .performance import timed_pipeline, timed_stage, timed_lock
 
 
+DEFAULT_HS_CATALOG = Path(__file__).resolve().parents[1] / "harmonized-system.csv"
+
+
 def download_models(*, include_ocr=True):
     from .model_config import QWEN_BACKEND
     models = {"qwen": download_qwen()} if QWEN_BACKEND == "transformers" else {}
@@ -53,16 +56,15 @@ def classify_parsed(parsed, destination, *, catalog_path=None, national_path=Non
                 item["classification_search_description"] = " | ".join(search_parts) or None
         if retriever is None and missing_codes:
             report("loading_tariff_index")
+            hs_catalog = catalog_path or os.getenv("HS_CATALOG_PATH") or DEFAULT_HS_CATALOG
             with timed_stage("loading_tariff_index", backend=backend):
                 if backend == "catalog":
-                    retriever = CatalogRetriever.load(catalog_path or os.getenv("HS_CATALOG_PATH"),
+                    retriever = CatalogRetriever.load(hs_catalog,
                                                       national_path or os.getenv("NATIONAL_INDEX_PATH"))
                 elif backend == "weaviate":
                     from .db_connect import connect_vdb
                     from .hs_pipeline import CatalogWeaviateRetriever
-                    catalog = CatalogRetriever.load(
-                        catalog_path or os.getenv("HS_CATALOG_PATH")
-                        or Path(__file__).resolve().parents[1] / "harmonized-system.csv")
+                    catalog = CatalogRetriever.load(hs_catalog)
                     connection = connect_vdb()["weaviate_client"]
                     retriever = CatalogWeaviateRetriever(
                         catalog, WeaviateRetriever(connection, WeaviateRetriever.load_country_map()), generate, report)
@@ -118,7 +120,7 @@ def main():
     parser = argparse.ArgumentParser(description="Extract invoice JSON and classify tariff candidates")
     parser.add_argument("document", type=Path)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--catalog", type=Path, help="Local HS CSV; otherwise downloaded at runtime")
+    parser.add_argument("--catalog", type=Path, help="Override the bundled HS CSV")
     parser.add_argument("--national-index", type=Path, help="JSON national tariff overlay")
     parser.add_argument("--backend", choices=("catalog", "weaviate"), default="catalog")
     args = parser.parse_args()

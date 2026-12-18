@@ -223,11 +223,12 @@ JSON syntax rules:
 - Use double quotes for keys and string values, escape quotes and newlines inside strings, and do not include comments or trailing commas.
 FIELD PLACEMENT:
 - Use only properties listed in the schema at their specified object level.
-- gross_weight and net_weight belong only to order_level and only when the source
-  gives invoice-wide weights. They are not item_level properties. Do not promote
-  a per-item weight into an invoice total, rename weight to gross_value (a monetary
-  field), or invent a total to fit the schema. Preserve item weights and other
-  unfamiliar fields in that item's additional_fields with their printed labels.
+- Put the invoice-wide measurement in `order_level.weight`, whether labeled
+  Weight, Gross Weight, or Net Weight. Use Weight first, then Gross Weight, then
+  Net Weight when more than one is printed. Preserve any different invoice-wide
+  measurements with their original labels and units in `order_level.additional_fields`.
+  Keep per-item weights in that item's additional_fields. Do not promote an item
+  weight to an invoice total or use a weight as the monetary gross_value.
 JSON Schema:
 """
 

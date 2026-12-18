@@ -265,7 +265,7 @@ class TariffTests(TestCase):
         matches = CatalogRetriever(ROWS).retrieve(inv["item_level"][0], inv["order_level"])
         generate = Mock(return_value=json.dumps({"hs6": "854442", "needs_review": False, "confidence": "HIGH"}))
         result = classify_item(inv["item_level"][0], inv["order_level"], matches, generate)
-        self.assertIsNone(result["hs_code"])
+        self.assertEqual(result["hs_code"], "854442")
         self.assertEqual(result["hs6_code"], "854442")
         self.assertEqual(result["destination_country_hts_code"], "854442")
         self.assertTrue(result["needs_review"])
@@ -694,8 +694,8 @@ class PipelineTests(TestCase):
             "receiver_country": "United Kingdom", "receiver_state": "Greater London",
             "receiver_city": "London", "receiver_zipcode": "SW1A 1AA",
             "receiver_address1": "456 Industrial Way", "receiver_address2": "Unit 12",
-            "receiver_email": "jane.doe@globalimports.co.uk", "gross_weight": 420,
-            "net_weight": 400, "package_count": 12, "total_quantity": 50,
+            "receiver_email": "jane.doe@globalimports.co.uk", "weight": 420,
+            "package_count": 12, "total_quantity": 50,
             "total_amount": 12500.0, "shipping_and_handling": None,
             "total_item_value": None, "dimensions_cm": "40 x 30 x 31",
             "origin_phone_code": "+1", "destination_phone_code": "+44",
@@ -736,7 +736,7 @@ class PipelineTests(TestCase):
     def test_order_numbers_allow_fractions_and_missing_values(self):
         payload = {"invoices": [invoice()]}
         payload["invoices"][0]["order_level"].update(
-            gross_weight=420.5, net_weight=400.25, package_count=12,
+            weight=420.5, package_count=12,
             total_quantity=50.5, total_amount=12500.75,
             shipping_and_handling=10.5, total_item_value=12490.25,
         )
@@ -745,7 +745,7 @@ class PipelineTests(TestCase):
         self.assertEqual(format_json(cleaned_text="Invoice", generate=Mock(return_value=json.dumps(payload))), payload)
 
     def test_invalid_order_field_types_fail_extraction(self):
-        for field, value in (("gross_weight", "420"), ("net_weight", "400"),
+        for field, value in (("weight", "420"), ("gross_weight", "420"), ("net_weight", "400"),
                              ("package_count", 1.5), ("total_quantity", "50"),
                              ("shipping_and_handling", "10"), ("total_item_value", True),
                              ("dimensions_cm", 40), ("origin_phone_code", 1),
@@ -755,6 +755,21 @@ class PipelineTests(TestCase):
                 payload["invoices"][0]["order_level"][field] = value
                 with self.assertRaisesRegex(ValueError, "Invalid invoice JSON"):
                     format_json(cleaned_text="Invoice", generate=Mock(return_value=json.dumps(payload)))
+
+    def test_legacy_invoice_weight_labels_share_one_output_field(self):
+        for values, expected in (({"net_weight": 0}, 0),
+                                 ({"gross_weight": 420, "net_weight": 400}, 420),
+                                 ({"weight": 430, "gross_weight": 420}, 430)):
+            with self.subTest(values=values):
+                payload = {"invoices": [invoice()]}
+                payload["invoices"][0]["order_level"].update(values)
+                parsed = format_json(cleaned_text="Invoice", generate=Mock(return_value=json.dumps(payload)))
+                order = parsed["invoices"][0]["order_level"]
+                self.assertEqual(order["weight"], expected)
+                self.assertNotIn("gross_weight", order)
+                self.assertNotIn("net_weight", order)
+                if len(values) > 1:
+                    self.assertEqual(order["additional_fields"][0]["value"], str(list(values.values())[1]))
 
     def test_weaviate_connection_closed_if_country_mapping_fails(self):
         with TemporaryDirectory() as folder:
@@ -791,7 +806,7 @@ class PipelineTests(TestCase):
                              + '\n\nLayout-aware OCR (JSON):\n{"pages":[]}')
             self.assertFalse((Path(folder) / "out" / "plain_invoice_text.txt").exists())
             item = result["invoices"][0]["item_level"][0]
-            self.assertIsNone(item["hs_code"])
+            self.assertEqual(item["hs_code"], "854449")
             self.assertEqual(item["manufacturing_country_hts_code"], "8544490000")
             self.assertEqual(item["destination_country_hts_code"], "8544490010")
             self.assertEqual(item["hts_extraction_source"], "invoice")

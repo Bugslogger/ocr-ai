@@ -123,6 +123,17 @@ def extract_lookup_classify_store(
                 report("checking_skus")
             with log_database_errors("look up SKUs"), db.transaction():
                 cached = lookup_skus(db, {item.get("sku_code") for item in items})
+        for item in items:
+            sku = item.get("sku_code")
+            if not isinstance(sku, str) or sku.strip() not in cached:
+                continue
+            if not any(isinstance(item.get(field), str) and item[field].strip()
+                       for field in ("product_description", "simplified_description")):
+                continue
+            prior = cached[sku.strip()]["item_data"]
+            # A previously unresolved SKU can be classified from this invoice's description.
+            if not isinstance(prior, dict) or not format_classified_item(dict(prior), extracted=item).get("hs_code"):
+                del cached[sku.strip()]
         cached_keys = set(cached)
         logger.info("Database SKU check: total_items=%d matched_skus=%d", len(items), len(cached))
         def is_cached(item: dict[str, Any]) -> bool:

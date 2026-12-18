@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
+from AI.schema import normalize_order_weight
 
 
 class JobStatus(StrEnum):
@@ -64,6 +65,7 @@ class ExtractedInvoice(BaseModel):
         description="National HTS codes require eight digits. Missing national codes can use a labeled HS fallback.",
     )
     shipment: dict[str, Any]
+    _normalize_weight = field_validator("order_level")(normalize_order_weight)
 
     @field_validator("item_level")
     @classmethod
@@ -79,6 +81,7 @@ class MetadataOnlyFragment(BaseModel):
     source_chunks: list[int] = Field(min_length=1)
     source_pages: list[int] = Field(min_length=1)
     reason: str
+    _normalize_weight = field_validator("order_level")(normalize_order_weight)
 
 
 class InvoiceExtractionResponse(BaseModel):

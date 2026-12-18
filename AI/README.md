@@ -245,8 +245,10 @@ If a chunk still fails validation after that retry, extraction splits its source
 again and regenerates the smaller chunks. Failed parent responses are retained
 for diagnostics and never merged. An indivisible row that fails both attempts
 raises the original validation error; no partial final invoice is saved.
-`gross_weight`/`net_weight` are supported as standard properties only for invoice-wide
-order fields; per-item weights are preserved in that item's `additional_fields`.
+`order_level.weight` is the invoice-wide measurement. When multiple measurements
+are printed, use Weight, then Gross Weight, then Net Weight, and preserve distinct
+secondary measurements in `additional_fields`. Per-item measurements stay in the
+item's `additional_fields`.
 Extra fields retain printed labels, values, source excerpts and original page numbers.
 Continuation merging appends extra-field occurrences without deduplication, including
 repeated labels on separate pages. Per-item weights must not be promoted to totals
@@ -436,7 +438,7 @@ Classification adds:
 | Field | Meaning |
 | --- | --- |
 | `hs6_code` | Selected international HS6, or null |
-| `hs_code` | Printed numeric HS code with at least eight digits, or null. Original printed codes remain in `invoice_tariff_codes` |
+| `hs_code` | The selected six-digit HS code if no full printed code is available. Printed codes remain in `invoice_tariff_codes`; unsupported classifications stay null |
 | `manufacturing_country_hts_code` | Eligible printed national code, validated origin-country candidate, supported international fallback, or null |
 | `manufacturing_country_hts_source` | `invoice`, retrieval source, `hs6_fallback`, `hs4_fallback`, or null |
 | `destination_country_hts_code` | Eligible printed national code, validated destination candidate, supported international fallback, or null |
