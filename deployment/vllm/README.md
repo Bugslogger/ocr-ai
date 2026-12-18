@@ -37,12 +37,19 @@ the included loopback launcher deliberately does not publish an external port.
 
 In a second shell, activate the **application** environment, source the same
 configuration (including the smoke context override), and start the API as usual.
-The root `.env` is an explicit shell launch configuration, not auto-loaded Python
-configuration. PostgreSQL still uses only `storage/.env`.
+`scripts/run_server.sh` passes the root `.env` to Uvicorn automatically. If you
+launch Uvicorn directly, pass `--env-file .env` or export the settings yourself.
+PostgreSQL still uses only `storage/.env`.
+
+Before loading weights, `serve.sh` checks whether the configured model is already
+served on `VLLM_PORT`. It exits successfully when the model is already running.
+For a new server, it selects the idle GPU with the most free memory unless
+`CUDA_VISIBLE_DEVICES` is explicitly set. An occupied port with a different or
+unverified service stops the launch.
 
 ```bash
-curl -fsS http://127.0.0.1:8001/health
-curl -fsS -H "Authorization: Bearer $VLLM_API_KEY" http://127.0.0.1:8001/v1/models
+curl -fsS "${VLLM_BASE_URL%/v1}/health"
+curl -fsS -H "Authorization: Bearer $VLLM_API_KEY" "$VLLM_BASE_URL/models"
 python -c 'from AI.utils import make_generator; print(make_generator()([{"role":"user","content":"Reply with OK"}], max_new_tokens=32))'
 ```
 
@@ -53,14 +60,24 @@ not a GPU-certified deployment or a complete transitive lock. After the GPU smok
 test, archive `pip freeze` from the dedicated environment alongside benchmark
 results. Do not upgrade the application's Torch/Paddle environment.
 
+If the stock engine rejects Qwen's dual-chunk attention with the
+[`layer_idx` error](https://github.com/vllm-project/vllm/issues/33470), use a separate
+local model directory for bounded-context invoice inference. Link the pinned
+weights and tokenizer files into it, copy `config.json` without the
+`dual_chunk_attention_config` key, and omit `sparse_attention_config.json`.
+Point `VLLM_MODEL_PATH` at that directory and keep the original model ID as the
+served alias. Use this dense-attention configuration at the tested context limit.
+
 ## Runtime behavior and configuration
 
 | Setting | Default |
 |---|---|
 | `QWEN_BACKEND` | `transformers`; opt in with `vllm` |
-| `VLLM_BASE_URL` | `http://127.0.0.1:8001/v1` |
+| `VLLM_BASE_URL` | `http://127.0.0.1:8002/v1`; the default URL uses `VLLM_PORT` |
+| `VLLM_PORT` | `8002`; update any explicit `VLLM_BASE_URL` when changing the local port |
 | `VLLM_API_KEY` | `EMPTY` |
 | `VLLM_MODEL_ID` | Qwen model ID; must match served alias |
+| `VLLM_MODEL_PATH` | Optional local model directory; `VLLM_MODEL_ID` still controls the served alias |
 | `VLLM_TIMEOUT_SECONDS` | 300 |
 | `VLLM_STRUCTURED_OUTPUT` | false |
 | `QWEN_MAX_CONTEXT_TOKENS` | 32768; match the server |

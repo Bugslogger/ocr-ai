@@ -12,6 +12,8 @@ tracebacks, and model console output. Use one API worker per GPU.
 The script uses `PYTHON` when set, then an activated virtual environment, then
 `server/venv`, then `.venv`, falling back to `python3`. You can select an
 interpreter with `PYTHON=/path/to/venv/bin/python`.
+The launcher passes the root `.env` to Uvicorn when the file exists. Exported
+environment variables take precedence.
 
 Invoice processing runs the AI pipeline inside the same interpreter as the API.
 For a full installation, install both dependency files into that environment:

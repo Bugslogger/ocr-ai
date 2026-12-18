@@ -21,5 +21,10 @@ if ! "$python_bin" -c 'import uvicorn' >/dev/null 2>&1; then
     exit 1
 fi
 
+env_args=()
+if [[ -f "$project_root/.env" ]]; then
+    env_args=(--env-file "$project_root/.env")
+fi
+
 exec "$python_bin" scripts/run_with_logs.py --name server -- \
-    "$python_bin" -m uvicorn server.app:app "$@"
+    "$python_bin" -m uvicorn server.app:app "${env_args[@]}" "$@"

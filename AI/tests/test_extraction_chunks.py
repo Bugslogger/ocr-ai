@@ -243,8 +243,8 @@ class ChunkExtractionTests(TestCase):
 class ChunkSchemaRecoveryTests(TestCase):
     def test_reported_item_gross_weight_error_regenerates_chunk_without_changing_values(self):
         plain, layout = document(pages=2)
-        item = {"sku_code": "DFS00031", "product_description": "DF Master Card 220V DF800",
-                "simplified_description": "Master Card", "country_of_manufacture": "Israel",
+        item = {"sku_code": "PART-007", "product_description": "Industrial relay, 24 V DC",
+                "simplified_description": "Industrial relay", "country_of_manufacture": "Israel",
                 "gross_value": 866.04, "number_of_units_for_this_sku": 10,
                 "unit_value_for_this_sku": 86.604, "extended_value_for_this_sku": 8660.4}
         invalid = fragment(items=[{**item, "gross_weight": 23}])
@@ -267,7 +267,7 @@ class ChunkSchemaRecoveryTests(TestCase):
         self.assertTrue(retry[1]["content"].startswith(first[1]["content"]))
         self.assertIn("invoices.0.item_level.0", retry[1]["content"])
         self.assertIn("gross_weight", retry[1]["content"])
-        self.assertNotIn("DFS00031", " ".join(logs.output))
+        self.assertNotIn(item["sku_code"], " ".join(logs.output))
 
     def test_chunk_prompt_contains_exact_chunk_schema_once(self):
         from AI.utils import _format_json_single

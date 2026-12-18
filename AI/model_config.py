@@ -8,8 +8,9 @@ import os
 QWEN_BACKEND = os.getenv("QWEN_BACKEND", "transformers").strip().lower()
 if QWEN_BACKEND not in {"transformers", "vllm"}:
     raise ValueError("QWEN_BACKEND must be transformers or vllm")
+_VLLM_PORT = os.getenv("VLLM_PORT") or "8002"
 VLLM_CONFIG = {
-    "base_url": os.getenv("VLLM_BASE_URL", "http://127.0.0.1:8001/v1"),
+    "base_url": os.getenv("VLLM_BASE_URL", f"http://127.0.0.1:{_VLLM_PORT}/v1"),
     "api_key": os.getenv("VLLM_API_KEY", "EMPTY"),
     "model": os.getenv("VLLM_MODEL_ID") or os.getenv("QWEN_MODEL_ID", "Qwen/Qwen2.5-14B-Instruct-1M"),
     "timeout": float(os.getenv("VLLM_TIMEOUT_SECONDS", "300")),

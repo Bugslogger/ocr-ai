@@ -33,9 +33,6 @@ ADDRESS BLOCK MAPPING:
   Invoicing blocks may be interleaved in flattened OCR text. Use the layout to
   keep each column together, regardless of which one appears first. Leave an
   unsupported field null instead of filling it from the adjacent block.
-- Example: Sender shows Alpha Ltd, London, UK, and Invoicing shows Beta Pty Ltd,
-  Sydney, Australia. With no separate recipient block, Alpha's details go in
-  shipper_* and Beta's details go in receiver_*.
 
 UNFAMILIAR FIELDS:
 Preserve every evidenced field that has no matching standard property in the
@@ -50,9 +47,7 @@ labeled field at order_level rather than attaching it to an arbitrary item.
 Do not add arbitrary property names outside additional_fields. Omit this array or
 return [] when there are no extra fields. Standard nullable fields remain null
 when absent; never force unfamiliar data into an unrelated standard field.
-Example: an item column "Net wt (kg)" with cell "2.50" is preserved on that item as
-{"label":"Net wt (kg)","value":"2.50","source_text":"2.50","page_number":1}
-inside additional_fields. It is not an invoice-wide net_weight or monetary value.
+Keep item-level weights and their units in that item's additional_fields.
 
 COUNTRY EXTRACTION — INDEPENDENT EVIDENCE FOR EACH ROLE:
 Resolve country roles before returning invoice fields. In any language or format,
@@ -151,37 +146,33 @@ COMPANY NAME AND ADDRESS PRIORITY:
 - If no issuer name is present in an address block, use an explicitly identified seller/supplier/issuer name elsewhere on that invoice. Do not assume that the first or largest name is the issuer.
 - Buyer, Bill To, Ship To, receiver, carrier, freight forwarder, bank, and payment beneficiary names are not substitutes for the issuer. Populate shipper and receiver fields from their own labeled blocks independently.
 - If only the issuer's address is given, leave company_name null rather than inventing a name from an email/domain. If the name is known but its address is absent, leave company_address null.
-- Example: header logo "ALPHA"; seller block "Alpha Exports Ltd, 10 Market Road, London, UK"; Ship To "Beta Imports, Sydney, Australia" means company_name="Alpha Exports Ltd" and company_address="10 Market Road, London, UK".
 - Apply this priority independently to each invoice in a multi-invoice PDF.
 
 SKU RULE:
-When extracting data for `item_level`:
-- If an explicit `sku_code` is found, use it.
-- If an explicit `sku_code` is not found, use the value from the `Part Number` field as `sku_code`.
-- OCR TEXT MERGE ISSUE: Due to OCR formatting, the 'Order', 'Your Order', and 'Part Number' values might be concatenated into a single string without spaces (e.g., 'C20004016POR7722DFS00031'). You must logically split this string and ONLY extract the actual 'Part Number' portion (e.g., 'DFS00031', 'DFS00079', 'IDU00034') to use as the `sku_code`. Do not include the preceding order numbers in the sku_code.
-- Do not use an HTS/HS code as the SKU.
+- For each item, copy its printed SKU into `sku_code`. If it has no printed SKU,
+  use the value labeled as that item's part number. Preserve leading zeros,
+  punctuation, and letter case.
+- OCR can join adjacent fields such as order number, customer order number, and
+  part number. Use their labels, column boundaries, and layout to isolate the
+  part number for that row. If its boundaries or association remain ambiguous,
+  return null. Do not guess from a prefix, a suffix, or a typical code length.
+- Never use an order number or tariff code as a SKU. Return null if the current
+  item has no identifiable printed SKU or part number.
 
 HTS/HS CLASSIFICATION RULES:
 
 If an HS/HTS code is explicitly present in the OCR text:
 - Extract it only if it is clearly identified as an HS Code, Harmonized Code, HTS Code, HTSUS Code, Tariff Code, Customs Code, or equivalent.
 - Preserve the full printed numeric code, including leading zeroes. A country-specific HTS code requires at least eight digits. Extract a printed four-digit heading or six-digit subheading as HS evidence. The application can return it as a labeled fallback when a national code is unavailable.
-- Extract `manufacturing_country_hts_code` only from a tariff code explicitly associated with this item and its country of manufacture. Preserve the full national code, not just four digits. Never put a country name (such as UNITED KINGDOM) or ISO country code (such as GB) in this field.
+- Extract `manufacturing_country_hts_code` only from a tariff code explicitly associated with this item and its country of manufacture. Preserve the full national code, not just four digits. Never put a country name or ISO country code in this field.
 - Invoice codes take precedence: copy explicitly identified manufacturing-country and destination-country tariff codes exactly as printed. Do not search for, infer, or replace codes during extraction. The application searches reference data only for missing or malformed country-specific codes, and skips database lookup when both are already provided.
 - New Zealand national statistical codes may contain ten digits followed by a check letter. Preserve the letter when that full code is printed for New Zealand; it is part of the code, not a country abbreviation. International `hs_code` remains numeric.
 - A generic HS code is not automatically a manufacturing-country national HTS code. If the invoice does not establish that association, leave `manufacturing_country_hts_code` null; the later retrieval/classification stage will find a candidate when possible.
 - Extract `country_of_manufacture` from explicit item manufacturing/origin evidence, not from the shipper address.
 - Do not assume that a numeric value is an HS/HTS code merely because it contains 6, 8, or 10 digits.
 
-If an HS/HTS code is NOT explicitly present:
-- Do NOT invent a tariff code.
-- Do NOT use a SKU or Part Number as an HS/HTS code.
-- Do NOT select a code simply because it appears in a Google search result.
-- Do NOT assume that the first search result is the correct classification.
-- If external web search/retrieval is available, use authoritative tariff sources and customs rulings to determine the classification.
-- Prefer official government tariff databases and customs classification rulings over commercial websites.
-- If the available product information is insufficient to determine the tariff classification, return null/unknown according to the schema rather than hallucinating a code.
-- NOTE: `manufacturing_country_hts_code` means the HTS/HS code of the product in the origin/manufacturing country. `destination_country_hts_code` is the HTS/HS code for the destination country. They are actual tariff codes (including a New Zealand check letter when printed), NOT country names or ISO codes (e.g., do NOT output 'IL' or 'AU'). If the specific HTS/HS code is not explicitly in the invoice, return null.
+Return null for each tariff field whose code is absent or ambiguous in the current
+source. Leave external lookup and inference to the later classification stage.
 
 PRODUCT CLASSIFICATION:
 Populate simplified_description with a concise, faithful version of the printed
@@ -228,7 +219,7 @@ Return ONLY valid JSON matching the schema below.
 Do not add explanations, markdown, or text outside the JSON.
 JSON syntax rules:
 - Use the literal null for missing values; never leave a value blank after a colon or use None, undefined, NaN, or Infinity.
-- Numeric fields must contain a JSON number or null. Example: printed "1,234.50 GBP" becomes 1234.50. Never output currency symbols, thousands separators, units, or arithmetic expressions in numeric values.
+- Numeric fields must contain a JSON number or null. Convert the printed decimal separator to a JSON decimal point. Omit grouping separators, currency symbols, and units. Do not use arithmetic expressions.
 - Use double quotes for keys and string values, escape quotes and newlines inside strings, and do not include comments or trailing commas.
 FIELD PLACEMENT:
 - Use only properties listed in the schema at their specified object level.
