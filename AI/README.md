@@ -375,7 +375,7 @@ Configure the connection using environment variables:
 
 The database connection does not require an API key and sends no authentication credentials.
 
-The `Hs_category` collection must expose `country_code`, `code`, `description`, and `indent` properties. `country_code` is queried as a string. Country database IDs are mapped from `https://bapi.logistx.us/his_countries`. API labels such as `Finland - FI (EU)` are parsed using their validated ISO suffix. Standard country entries take precedence over alternate schedules such as `Israel (11 digits) - IL`, regardless of API order. Inactive and invalid entries are skipped; conflicting standard IDs fail explicitly. An unavailable API fails the run; an unmapped country produces no candidates for that role.
+The `Hs_category` collection must expose `country_code`, `code`, `description`, and `indent` properties. `country_code` is queried as a string. Country database IDs are mapped from `https://bapi.logistx.us/his_countries`. The first job that needs the mapping fetches it, and all invoice threads in that API process reuse it until restart. A failed fetch fails the current job and can be retried by a later job. API labels such as `Finland - FI (EU)` are parsed using their validated ISO suffix. Standard country entries take precedence over alternate schedules such as `Israel (11 digits) - IL`, regardless of API order. Inactive and invalid entries are skipped, and conflicting standard IDs fail explicitly. An unmapped country produces no candidates for that role.
 
 The invoice pipeline uses `CatalogWeaviateRetriever`: the local HS catalog selects the international code first, and Weaviate supplies only national extensions beneath that code.
 

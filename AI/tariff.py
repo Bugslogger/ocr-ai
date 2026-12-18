@@ -259,6 +259,9 @@ class CatalogRetriever:
 
 class WeaviateRetriever:
     """Search country-scoped rows; never build a hierarchy from relevance ordering."""
+    _country_maps = {}
+    _country_maps_lock = RLock()
+
     def __init__(self, client, country_map, collection="Hs_category", limit=25):
         self.collection = client.collections.get(collection)
         self.country_map = country_map
@@ -311,8 +314,16 @@ class WeaviateRetriever:
                 "destination_candidates": list(hits.get(destination, {}).values()),
                 "origin_iso": origin, "destination_iso": destination, "source": "Weaviate Hs_category"}
 
+    @classmethod
+    def load_country_map(cls, url="https://bapi.logistx.us/his_countries"):
+        """Share one successful country API response per URL across invoice workers."""
+        with cls._country_maps_lock:
+            if url not in cls._country_maps:
+                cls._country_maps[url] = cls._fetch_country_map(url)
+            return cls._country_maps[url].copy()
+
     @staticmethod
-    def load_country_map(url="https://bapi.logistx.us/his_countries"):
+    def _fetch_country_map(url):
         with urlopen(url, timeout=20) as response:
             data = json.load(response)
         if not isinstance(data, dict) or not isinstance(data.get("countries"), list):

@@ -119,8 +119,39 @@ class WorkerConcurrencyTests(TestCase):
 
 class CountryMapTests(TestCase):
     def load(self, payload):
-        with patch("AI.tariff.urlopen", return_value=BytesIO(json.dumps(payload).encode())):
+        with patch.object(WeaviateRetriever, "_country_maps", {}), patch(
+            "AI.tariff.urlopen", return_value=BytesIO(json.dumps(payload).encode())
+        ):
             return WeaviateRetriever.load_country_map()
+
+    def test_country_map_fetch_is_shared_by_concurrent_and_later_jobs(self):
+        payload = json.dumps({"countries": [{"country_name": "Finland", "country_code": "74"}]}).encode()
+        first_jobs = Barrier(2)
+
+        def load(_):
+            first_jobs.wait(timeout=3)
+            return WeaviateRetriever.load_country_map()
+
+        with patch.object(WeaviateRetriever, "_country_maps", {}), patch(
+            "AI.tariff.urlopen", side_effect=lambda *args, **kwargs: BytesIO(payload)
+        ) as fetch, ThreadPoolExecutor(max_workers=2) as workers:
+            first, second = workers.map(load, range(2))
+            self.assertEqual(first, {"FI": "74"})
+            self.assertEqual(second, first)
+            first.clear()
+            self.assertEqual(WeaviateRetriever.load_country_map(), {"FI": "74"})
+            fetch.assert_called_once()
+
+    def test_country_map_retries_after_a_failed_fetch(self):
+        payload = b'{"countries": [{"country_name": "Finland", "country_code": "74"}]}'
+        with patch.object(WeaviateRetriever, "_country_maps", {}), patch(
+            "AI.tariff.urlopen", side_effect=[ConnectionError("offline"), BytesIO(payload)]
+        ) as fetch:
+            with self.assertRaises(ConnectionError):
+                WeaviateRetriever.load_country_map()
+            self.assertEqual(WeaviateRetriever.load_country_map(), {"FI": "74"})
+            self.assertEqual(WeaviateRetriever.load_country_map(), {"FI": "74"})
+            self.assertEqual(fetch.call_count, 2)
 
     def test_api_iso_suffixes_and_trade_bloc_annotations(self):
         mapping = self.load({"statuscode": 1, "countries": [
